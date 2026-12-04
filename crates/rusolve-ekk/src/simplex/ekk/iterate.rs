@@ -234,6 +234,7 @@ impl HEkk {
 
     /// HiGHS: HEkk.cpp::HEkk::computePrimal (lines 2917-2952, 36 lines)
     pub fn compute_primal(&mut self) {
+        let _split = crate::work::split_timer(crate::work::SPLIT_PD);
         self.analysis_.simplex_timer_start(ComputePrimalClock, 0);
         let num_row = self.lp_.num_row_;
         let num_col = self.lp_.num_col_;
@@ -288,6 +289,7 @@ impl HEkk {
 
     /// HiGHS: HEkk.cpp::HEkk::computeDual (lines 2954-3000, 47 lines)
     pub fn compute_dual(&mut self) {
+        let _split = crate::work::split_timer(crate::work::SPLIT_PD);
         self.analysis_.simplex_timer_start(ComputeDualClock, 0);
         // Create a local buffer for the pi vector
         // PORT NOTE (perf): recycled storage, same values as a fresh vector (HVectorPool).

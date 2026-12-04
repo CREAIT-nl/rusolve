@@ -31,3 +31,4 @@ The HiGHS LP/MIP presolve (`HPresolve`), postsolve stack, symmetry detection, an
 - A change that only matters for MIP (`mipsolver` set) is invisible to LP tests; check it on a MIP instance with identity.
 - 1.16 rules append extra `allow_rule_` slots under `h16_presolve_rules`; the 1.16 setup no longer decodes `presolve_rule_off` the 1.15 way (`hpresolve_analysis.rs`).
 - The 1.16 presolve changes (HiGHS PRs #3167 #3210 #3270 and others) live in `presolve_h16.rs`, `initial_sweep_h16.rs` and `row_bounds_h16.rs`, each citing its PRs.
+- HiGHS #3687 (`presolve_cdouble_renorm`, after 1.16.0) is two changes under one lever: the `strengthenInequalities` time check (`row % 100`, `hpresolve/mip_stubs.rs`) and renormalising `HighsCDouble` division (`util/highs_cdouble.rs`), which reaches every presolve rule that divides compensated values.

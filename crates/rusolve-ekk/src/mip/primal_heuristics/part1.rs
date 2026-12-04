@@ -230,7 +230,12 @@ impl HighsPrimalHeuristics {
         // the port's copies must be re-synced.
         submipoptions.sync_log_options();
 
-        submipoptions.mip_max_nodes = maxnodes;
+        // rusolve mip_lns_node_quot: the budget left to the tree LNS call (SCIP heur_rins.c)
+        submipoptions.mip_max_nodes = if ms.mipdata_.lns_node_cap > 0 {
+            cpp_min(maxnodes as i64, ms.mipdata_.lns_node_cap) as HighsInt
+        } else {
+            maxnodes
+        };
         submipoptions.mip_max_stall_nodes = stallnodes;
         submipoptions.mip_pscost_minreliable = 0;
         submipoptions.time_limit -= ms.timer_.read();
@@ -262,7 +267,18 @@ impl HighsPrimalHeuristics {
         submipoptions.mip_alns = false;
         submipoptions.mip_proximity = false;
         submipoptions.mip_local_branching = false;
-        submipoptions.mip_heuristic_effort = 0.8;
+        // rusolve mip_submip_heuristic_effort (default 0.8 = HiGHS): SCIP sets the heuristics of
+        // a sub-SCIP to fast (SCIPsetHeuristics(subscip, SCIP_PARAMSETTING_FAST), heur_rins.c).
+        submipoptions.mip_heuristic_effort = ms.options_mip_.mip_submip_heuristic_effort;
+        // rusolve mip_submip_nested_lns = 2: the sub-MIP starts no sub-MIP of its own, as SCIP's
+        // LNS heuristics call SCIPsetSubscipsOff on their sub-SCIP to avoid recursion
+        // (heur_rins.c, heur_rens.c). Value 1 is applied in the sub-MIP's tree
+        // (`run_heuristics_body`).
+        if ms.options_mip_.mip_submip_nested_lns >= 2 {
+            submipoptions.mip_heuristic_run_rins = false;
+            submipoptions.mip_heuristic_run_rens = false;
+            submipoptions.mip_heuristic_run_root_reduced_cost = false;
+        }
         // setup solver and run it
 
         let solution = HighsSolution {
@@ -305,6 +321,8 @@ impl HighsPrimalHeuristics {
         submipsolver.implicinit = Some(ParentPtr::new(&*ms.mipdata_.implications));
         // Solve the sub-MIP
         submipsolver.run();
+        // rusolve mip_lns_node_quot: nodes used by this solve's sub-MIPs
+        ms.mipdata_.lns_sub_nodes += submipsolver.node_count_;
 
         // The pointers must not outlive this call (C++ `submipsolver` is a local).
         submipsolver.clqtableinit = None;

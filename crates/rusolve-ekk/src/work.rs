@@ -36,6 +36,8 @@ pub struct WorkCounters {
     /// Reporting-only LP tallies by source (see [`LpSrc`]): simplex iterations and LP solves.
     lp_iters: [AtomicU64; LP_SRC_COUNT],
     lp_solves: [AtomicU64; LP_SRC_COUNT],
+    /// Reporting-only wall nanoseconds of the LP solves by source; never enters `work()`.
+    lp_ns: [AtomicU64; LP_SRC_COUNT],
 }
 
 /// Reporting-only attribution of every LP relaxation solve: which part
@@ -146,14 +148,16 @@ impl Drop for LpSrcGuard {
     }
 }
 
-/// Records one LP solve of `iters` simplex iterations against the current source.
+/// Records one LP solve of `iters` simplex iterations and `ns` wall nanoseconds against the
+/// current source (reporting only).
 #[inline]
-pub fn add_lp_solve(iters: u64) {
+pub fn add_lp_solve(iters: u64, ns: u64) {
     let h = LP_HEUR.with(Cell::get);
     let src = if h != 0 { h } else { LP_KIND.with(Cell::get) } as usize;
     with_current(|c| {
         c.lp_iters[src].fetch_add(iters, Ordering::Relaxed);
         c.lp_solves[src].fetch_add(1, Ordering::Relaxed);
+        c.lp_ns[src].fetch_add(ns, Ordering::Relaxed);
     });
 }
 
@@ -275,6 +279,7 @@ static GLOBAL: WorkCounters = WorkCounters {
     events: [const { AtomicU64::new(0) }; Event::COUNT],
     lp_iters: [const { AtomicU64::new(0) }; LP_SRC_COUNT],
     lp_solves: [const { AtomicU64::new(0) }; LP_SRC_COUNT],
+    lp_ns: [const { AtomicU64::new(0) }; LP_SRC_COUNT],
 };
 
 thread_local! {
@@ -302,6 +307,11 @@ impl WorkCounters {
             std::array::from_fn(|i| self.lp_iters[i].load(Ordering::Relaxed)),
             std::array::from_fn(|i| self.lp_solves[i].load(Ordering::Relaxed)),
         )
+    }
+
+    /// Wall nanoseconds of the LP solves by source now (reporting only).
+    pub fn lp_ns_by_source(&self) -> [u64; LP_SRC_COUNT] {
+        std::array::from_fn(|i| self.lp_ns[i].load(Ordering::Relaxed))
     }
 
     /// The counters now.
@@ -587,6 +597,98 @@ impl WorkSnapshot {
     }
 }
 
+/// Reporting-only split of the time of an LP solve into exclusive buckets (research harness of
+/// the node trace, `mip/node_trace.rs`). A thread-local flag is off by default; while it is off
+/// no clock is read and nothing is recorded. The search never reads the slots, so no computed
+/// value depends on them.
+pub const SPLIT_INV: usize = 0;
+pub const SPLIT_DSE: usize = 1;
+pub const SPLIT_SETUP: usize = 2;
+pub const SPLIT_FSE: usize = 3;
+pub const SPLIT_AR: usize = 4;
+pub const SPLIT_PD: usize = 5;
+/// The identical-input INVERT probe itself (not reported; it only keeps the other buckets clean).
+pub const SPLIT_PROBE: usize = 6;
+pub const SPLIT_NT: usize = 7;
+/// Counter slots after the nanosecond and count slots of the timers.
+pub const SPLIT_EV_DEVEX: usize = 0;
+pub const SPLIT_EV_HIT_ANY: usize = 1;
+pub const SPLIT_EV_HIT_PREV: usize = 2;
+pub const SPLIT_NEV: usize = 3;
+/// Layout of a snapshot: `SPLIT_NT` nanosecond totals, `SPLIT_NT` call counts, `SPLIT_NEV` events.
+pub const SPLIT_LEN: usize = 2 * SPLIT_NT + SPLIT_NEV;
+pub type SplitSnap = [u64; SPLIT_LEN];
+
+thread_local! {
+    static SPLIT_ON: Cell<bool> = const { Cell::new(false) };
+    static SPLIT_V: Cell<SplitSnap> = const { Cell::new([0; SPLIT_LEN]) };
+    /// Nanoseconds of the timers that finished inside the timer now running (to keep buckets exclusive).
+    static SPLIT_CHILD: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Turns the split accumulator of this thread on or off.
+pub fn split_set(on: bool) {
+    SPLIT_ON.with(|c| c.set(on));
+}
+
+#[inline]
+pub fn split_on() -> bool {
+    SPLIT_ON.with(Cell::get)
+}
+
+/// The slots of this thread now; take differences around a region.
+pub fn split_snapshot() -> SplitSnap {
+    SPLIT_V.with(Cell::get)
+}
+
+/// Counts one event (`SPLIT_EV_*`) when the split is on.
+#[inline]
+pub fn split_event(ev: usize) {
+    if split_on() {
+        SPLIT_V.with(|c| {
+            let mut v = c.get();
+            v[2 * SPLIT_NT + ev] += 1;
+            c.set(v);
+        });
+    }
+}
+
+/// An exclusive timer: on drop it adds its own time minus the time of the timers nested inside it
+/// to its bucket, and counts one call.
+pub struct SplitGuard {
+    slot: usize,
+    t0: std::time::Instant,
+    prev_child: u64,
+}
+
+/// Starts the timer of bucket `slot`; `None` (no clock read) when the split is off.
+#[inline]
+pub fn split_timer(slot: usize) -> Option<SplitGuard> {
+    if !split_on() {
+        return None;
+    }
+    let prev_child = SPLIT_CHILD.with(|c| c.replace(0));
+    Some(SplitGuard {
+        slot,
+        t0: std::time::Instant::now(),
+        prev_child,
+    })
+}
+
+impl Drop for SplitGuard {
+    fn drop(&mut self) {
+        let el = self.t0.elapsed().as_nanos() as u64;
+        let child = SPLIT_CHILD.with(Cell::get);
+        SPLIT_V.with(|c| {
+            let mut v = c.get();
+            v[self.slot] += el.saturating_sub(child);
+            v[SPLIT_NT + self.slot] += 1;
+            c.set(v);
+        });
+        SPLIT_CHILD.with(|c| c.set(self.prev_child + el));
+    }
+}
+
 #[cfg(test)]
 mod conflict_counter_tests {
     use super::*;
@@ -645,5 +747,44 @@ mod conflict_counter_tests {
             assert!(conflict_src_masked(1 << bit));
             assert!(!conflict_src_masked(31 ^ (1 << bit)));
         }
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    #[test]
+    fn split_slots_stay_zero_with_the_flag_off() {
+        assert!(!split_on());
+        {
+            let g = split_timer(SPLIT_INV);
+            assert!(g.is_none());
+            split_event(SPLIT_EV_HIT_ANY);
+        }
+        assert_eq!(split_snapshot(), [0; SPLIT_LEN]);
+    }
+
+    #[test]
+    fn split_buckets_are_exclusive() {
+        split_set(true);
+        let t0 = std::time::Instant::now();
+        {
+            let _outer = split_timer(SPLIT_SETUP);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            {
+                let _inner = split_timer(SPLIT_INV);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+        let total = t0.elapsed().as_nanos() as u64;
+        split_event(SPLIT_EV_DEVEX);
+        split_set(false);
+        let v = split_snapshot();
+        assert_eq!(v[SPLIT_NT + SPLIT_SETUP], 1);
+        assert_eq!(v[SPLIT_NT + SPLIT_INV], 1);
+        assert_eq!(v[2 * SPLIT_NT + SPLIT_EV_DEVEX], 1);
+        assert!(v[SPLIT_INV] >= 2_000_000 && v[SPLIT_SETUP] >= 2_000_000);
+        assert!(v[SPLIT_INV] + v[SPLIT_SETUP] <= total);
     }
 }

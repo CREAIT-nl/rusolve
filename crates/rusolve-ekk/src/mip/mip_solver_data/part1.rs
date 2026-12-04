@@ -147,6 +147,14 @@ impl HighsMipSolver {
             ("K", "Local branching")
         } else if solution_source == kSolutionSourceNodeRounding {
             ("D", "Node rounding")
+        } else if solution_source == kSolutionSourceProdLs {
+            ("W", "Product local search")
+        } else if solution_source == kSolutionSourceRouteLs {
+            ("V", "Routing local search")
+        } else if solution_source == kSolutionSourceFcndLs {
+            ("G", "Fixed-charge heuristic")
+        } else if solution_source == kSolutionSourceCoverLs {
+            ("K", "Covering heuristic")
         } else {
             println!(
                 "HighsMipSolverData::solutionSourceToString: Unknown source = {}",

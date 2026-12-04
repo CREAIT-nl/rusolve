@@ -30,8 +30,8 @@ use rusolve_ekk::lp_data::hconst::{HighsModelStatus, HighsVarType, kSolutionStat
 use rusolve_ekk::lp_data::highs_lp::HighsLp;
 use rusolve_ekk::lp_data::highs_options::HighsOptions;
 use rusolve_ekk::lp_data::highs_run::Highs;
-use rusolve_ekk::prelude::HighsStatus;
-use rusolve_io::cp_lin::{self, CpLinInput, CpLinOptions};
+use rusolve_ekk::prelude::{HighsInt, HighsLogType, HighsSolution, HighsStatus};
+use rusolve_io::cp_lin::{self, AuxCol, CpLinInput, CpLinOptions};
 use rusolve_io::gc_lin::Extension;
 use rusolve_io::{CpError, CpErrorKind, CpModel, CpTol, VariableBound};
 use serde_json::{Value, json};
@@ -112,6 +112,9 @@ pub struct CpPlan {
     pub user_lp: HighsLp,
     pub cp: CpModel,
     pub ext: Extension,
+    /// What each derived column stands for, where the linearization can derive it from the user's
+    /// columns (parallel to `ext.cols`).
+    pub aux: Vec<Option<AuxCol>>,
 }
 
 /// The column bounds and integrality of `lp`, as [`CpModel::validate`] reads them.
@@ -174,7 +177,7 @@ pub fn prepare(lp: &mut HighsLp, cp: CpModel, opt: CpLinOptions) -> Result<CpPla
     } else {
         Vec::new()
     };
-    let ext = cp_lin::linearize(
+    let (ext, aux) = cp_lin::linearize_aux(
         &cp,
         &CpLinInput {
             col_lower: &lp.col_lower_,
@@ -185,7 +188,12 @@ pub fn prepare(lp: &mut HighsLp, cp: CpModel, opt: CpLinOptions) -> Result<CpPla
         opt,
     )?;
     crate::gc_solve::extend_lp(lp, &ext, "cp_");
-    Ok(CpPlan { user_lp, cp, ext })
+    Ok(CpPlan {
+        user_lp,
+        cp,
+        ext,
+        aux,
+    })
 }
 
 /// The `cp` object of the envelope: objects by kind, how each was linearized, the checker's
@@ -317,6 +325,75 @@ pub struct CpSolved {
     pub engine: &'static str,
 }
 
+/// What the schedule heuristic produced for a model: a point on the user's columns, or why not.
+struct SchedOutcome {
+    start: Result<crate::cp_sched::SchedStart, crate::cp_sched::Declined>,
+}
+
+/// Runs the schedule heuristic (`mip_cp_sched_start`) on the user's model and takes its time off
+/// `options.time_limit`.
+fn sched_start(plan: &CpPlan, options: &mut HighsOptions) -> SchedOutcome {
+    let t0 = std::time::Instant::now();
+    let start = crate::cp_sched::build_start(&plan.user_lp, &plan.cp, options);
+    let used = t0.elapsed().as_secs_f64();
+    if options.time_limit.is_finite() && options.time_limit < 1e20 {
+        options.time_limit = (options.time_limit - used).max(0.0);
+    }
+    SchedOutcome { start }
+}
+
+/// Extends the heuristic's point to the derived columns of the linearization and installs it as
+/// the MIP start (the ported `Highs::set_solution`, or `set_solution_sparse` when some column
+/// cannot be derived, which the solver then completes). The MIP adopts it through its own
+/// feasibility check. Returns the `start` entry of the report.
+fn install_sched_start(plan: &CpPlan, highs: &mut Highs, o: SchedOutcome) -> Value {
+    let (point, mut report, mut log) = match o.start {
+        Ok(s) => (Some(s.values), s.report, s.log),
+        Err(d) => (None, d.report, d.log),
+    };
+    if let Some(values) = point {
+        let n = plan.user_lp.num_col_ as usize;
+        let at_zero: Vec<f64> = values.iter().map(|v| v.unwrap_or(0.0)).collect();
+        let derived = cp_lin::complete_aux(&plan.cp, &plan.aux, &at_zero);
+        let complete = values.iter().all(|v| v.is_some()) && derived.iter().all(|v| v.is_some());
+        let status = if complete {
+            let mut col_value = at_zero;
+            col_value.extend(derived.iter().map(|v| v.unwrap_or(0.0)));
+            highs.set_solution(&HighsSolution {
+                col_value,
+                ..Default::default()
+            })
+        } else {
+            let mut idx: Vec<HighsInt> = Vec::new();
+            let mut val: Vec<f64> = Vec::new();
+            for (j, v) in values.iter().enumerate() {
+                if let Some(v) = v {
+                    idx.push(j as HighsInt);
+                    val.push(*v);
+                }
+            }
+            for (k, v) in derived.iter().enumerate() {
+                if let Some(v) = v {
+                    idx.push((n + k) as HighsInt);
+                    val.push(*v);
+                }
+            }
+            highs.set_solution_sparse(idx.len() as HighsInt, &idx, &val)
+        };
+        let ok = status != HighsStatus::kError;
+        report["installed"] = json!(ok);
+        report["install"] = json!(if complete { "full" } else { "sparse" });
+        if !ok {
+            report["reason"] = json!("the solver rejected the start");
+            log.push("cp_sched start: the solver rejected the start".to_string());
+        }
+    }
+    for line in &log {
+        rusolve_ekk::highs_log_user!(&highs.options_.log_options, HighsLogType::kInfo, "{line}\n");
+    }
+    report
+}
+
 /// THE ENGINE HOOK: solves `lp` with the CP objects `cp` on the engine [`select_engine`] picks.
 /// `run` runs the HiGHS port on the linearized model (the Python API passes a closure that
 /// releases the GIL; [`solve`] passes `Highs::run`); an engine that does not use the port ignores
@@ -376,10 +453,23 @@ pub fn solve_with(
             let tol = CpTol {
                 integrality: options.mip_feasibility_tolerance,
             };
+            let mut options = options;
+            let given_limit = options.time_limit;
+            // mip_cp_sched_start: a schedule heuristic runs first; its time counts against the
+            // time limit
+            let sched = options
+                .mip_cp_sched_start
+                .then(|| sched_start(&plan, &mut options));
             let mut highs = Highs::with_options(options);
             highs.pass_model(lin);
+            let start = sched.map(|s| install_sched_start(&plan, &mut highs, s));
             let run_status = run(&mut highs);
-            let report = finish(&plan, &mut highs, tol, true);
+            // the envelope echoes the limit the user gave, not what the heuristic left
+            highs.options_.time_limit = given_limit;
+            let mut report = finish(&plan, &mut highs, tol, true);
+            if let Some(start) = start {
+                report["start"] = start;
+            }
             Ok(CpSolved {
                 user_lp: plan.user_lp,
                 highs,
@@ -875,5 +965,80 @@ mod tests {
         reject_answer(&mut h);
         assert!(!h.solution_.value_valid);
         assert_eq!(h.get_model_status(), HighsModelStatus::kUnknown);
+    }
+
+    // ---- mip_cp_sched_start
+
+    fn sched_opts(on: bool) -> HighsOptions {
+        HighsOptions {
+            mip_cp_sched_start: on,
+            mip_cp_sched_start_time: 0.5,
+            time_limit: 60.0,
+            ..opts()
+        }
+    }
+
+    fn objective_of(s: &CpSolved) -> f64 {
+        assert!(s.highs.solution_.value_valid, "{}", s.report);
+        assert_eq!(s.report["verified"], true, "{}", s.report);
+        s.highs.get_info().objective_function_value
+    }
+
+    #[test]
+    fn sched_start_keeps_the_optimum_of_small_models() {
+        use crate::cp_sched::fixtures::{job_shop, rcpsp_small};
+        let models = [
+            job_shop(&[[(0, 2), (1, 3)], [(1, 2), (0, 2)], [(0, 1), (1, 1)]]),
+            job_shop(&[[(0, 3), (1, 2), (2, 2)], [(1, 4), (0, 1), (2, 3)]]),
+            rcpsp_small(),
+        ];
+        for (lp, cp) in models {
+            let off = solve(lp.clone(), cp.clone(), sched_opts(false)).unwrap();
+            let on = solve(lp, cp, sched_opts(true)).unwrap();
+            assert!(off.report.get("start").is_none(), "off adds no entry");
+            let start = &on.report["start"];
+            assert_eq!(start["source"], "cp_sched", "{start}");
+            assert_eq!(start["installed"], true, "{start}");
+            assert_eq!(start["install"], "full", "{start}");
+            assert!(
+                (objective_of(&off) - objective_of(&on)).abs() < 1e-6,
+                "{start}"
+            );
+            assert!(objective_of(&on) <= start["objective"].as_f64().unwrap() + 1e-6);
+        }
+    }
+
+    #[test]
+    fn sched_start_is_adopted_on_ft06() {
+        use crate::cp_sched::fixtures::{FT06, job_shop};
+        let (lp, cp) = job_shop(&FT06);
+        let mut o = sched_opts(true);
+        o.time_limit = 10.0;
+        let on = solve(lp, cp, o).unwrap();
+        let start = &on.report["start"];
+        assert_eq!(start["installed"], true, "{start}");
+        // the MIP took the start as its incumbent: its answer is no worse
+        let got = objective_of(&on);
+        assert!(
+            got <= start["objective"].as_f64().unwrap() + 1e-6,
+            "{got} {start}"
+        );
+        assert!(got >= 55.0 - 1e-6);
+    }
+
+    #[test]
+    fn sched_start_declines_on_other_objects_and_says_why() {
+        use crate::cp_sched::fixtures::job_shop;
+        let (lp, mut cp) = job_shop(&[[(0, 2), (1, 3)], [(1, 2), (0, 2)]]);
+        let c = |n: &str| lp.col_names_.iter().position(|x| x == n).unwrap();
+        cp.all_different.push(AllDifferent {
+            name: "ad".into(),
+            cols: vec![c("s0_0"), c("s1_0")],
+        });
+        let on = solve(lp, cp, sched_opts(true)).unwrap();
+        let start = &on.report["start"];
+        assert_eq!(start["installed"], false, "{start}");
+        assert!(start["reason"].as_str().unwrap().contains("all-different"));
+        assert!(on.highs.solution_.value_valid, "the solve still runs");
     }
 }

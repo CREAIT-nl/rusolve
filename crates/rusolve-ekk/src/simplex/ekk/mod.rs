@@ -99,6 +99,12 @@ pub struct HEkk {
     /// Not in HiGHS (lever `mip_lp_keep_dse_weights`): dual steepest-edge weights kept by
     /// variable across a basis or row change; see `dse_keep.rs`.
     pub dse_keep_: dse_keep::DseKeep,
+    /// Not in HiGHS (reporting only, `work.rs` split): LP version, bumped on a row, column or
+    /// scaling change; the keys of the INVERTs seen since then; the previous INVERT's key.
+    /// Updated only while the thread-local split flag is on; never read by the solver.
+    pub split_lp_version_: u64,
+    pub split_keys_: HashSet<u64>,
+    pub split_prev_key_: Option<u64>,
 }
 
 impl Default for HEkk {
@@ -167,6 +173,9 @@ impl Default for HEkk {
             simplex_stats_: Default::default(),
             hvector_pool_: Default::default(),
             dse_keep_: Default::default(),
+            split_lp_version_: 0,
+            split_keys_: Default::default(),
+            split_prev_key_: None,
         }
     }
 }

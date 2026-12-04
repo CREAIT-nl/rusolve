@@ -476,6 +476,7 @@ impl HEkk {
 
     /// HiGHS: HEkk.cpp::HEkk::factorSolveError (lines 3839-3919, 81 lines)
     pub fn factor_solve_error(&mut self) -> f64 {
+        let _split = crate::work::split_timer(crate::work::SPLIT_FSE);
         // Cheap assessment of factor accuracy.
         //
         // Forms a random solution with at most 50 nonzeros, solves for

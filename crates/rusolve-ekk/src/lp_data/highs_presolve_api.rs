@@ -21,6 +21,10 @@ use crate::prelude::*;
 impl Highs {
     /// HiGHS: Highs.cpp::Highs::presolve (lines 987-1086).
     pub fn presolve(&mut self) -> HighsStatus {
+        // HiGHS #3687 (presolve_cdouble_renorm): option plumbing, as in `Highs::run`
+        if !crate::lp_data::highs_run::in_run() {
+            crate::util::highs_cdouble::set_div_renorm(self.options_.presolve_cdouble_renorm);
+        }
         // Highs.cpp:988 — const HighsLogOptions& log_options = options_.log_options;
         // (accessed via self.options_.log_options in the log macros)
 

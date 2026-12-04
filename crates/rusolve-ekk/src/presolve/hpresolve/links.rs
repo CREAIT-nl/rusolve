@@ -19,6 +19,8 @@ impl HPresolve {
         let pi = pos as usize;
         let ci = self.a_col[pi] as usize;
         let ri = self.a_row[pi] as usize;
+        // rusolve (not HiGHS), performance only: see `HPresolve::link_epoch`
+        self.link_epoch += 1;
 
         self.a_next[pi] = self.colhead[ci];
         self.a_prev[pi] = -1;

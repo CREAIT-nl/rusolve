@@ -70,6 +70,11 @@ impl HighsMipSolver {
     /// C++: `void cleanupSolve()`
     ///
     pub fn cleanup_solve(&mut self) {
+        // rusolve mip_node_trace_file (mip/node_trace.rs): end and flush the trace
+        if let Some(t) = self.stats_.node_trace.take() {
+            t.finish(self);
+            crate::work::split_set(false);
+        }
         for w in 0..self.mipdata_.workers.len() {
             debug_assert!(self.mipdata_.workers[w].solutions_.is_empty());
         }
@@ -276,6 +281,211 @@ impl HighsMipSolver {
                 s.shiftprop_cutoffs,
                 s.shiftprop_violations_left,
                 c_fmt_g(s.shiftprop_s, 4)
+            );
+        }
+        if self.options_mip_.mip_prod_ls && !self.submip {
+            let s = &self.stats_;
+            crate::highs_log_user!(
+                opts,
+                HighsLogType::kInfo,
+                "  Product LS        {} calls, {} improved, {} work, {} s\n",
+                s.prodls_calls,
+                s.prodls_found,
+                s.prodls_work,
+                c_fmt_g(s.prodls_s, 4)
+            );
+        }
+        let o = &self.options_mip_;
+        if (o.mip_assign_ls
+            || o.mip_assign_ls_construct
+            || o.mip_assign_ls_penalty
+            || o.mip_assign_ls_eject
+            || o.mip_assign_ls_empty
+            || o.mip_assign_ls_ruin)
+            && !self.submip
+            // on by default: a model the gate declines prints nothing, as before
+            && self.stats_.assignls_gate != 0
+        {
+            let s = &self.stats_;
+            crate::highs_log_user!(
+                opts,
+                HighsLogType::kInfo,
+                "  Assign LS         gate {}, construct {}/{}, bumps {}, eject {}/{} (capped {}), empty {}/{}, ruin {}/{}, {} s\n",
+                s.assignls_gate,
+                s.assignls_construct_calls,
+                s.assignls_construct_found,
+                s.assignls_bumps,
+                s.assignls_eject_applied,
+                s.assignls_eject_tried,
+                s.assignls_eject_capped,
+                s.assignls_empty_applied,
+                s.assignls_empty_tried,
+                s.assignls_ruin_applied,
+                s.assignls_ruin_tried,
+                c_fmt_g(s.prodls_s, 4)
+            );
+        }
+        if self.options_mip_.mip_route_ls && !self.submip && self.stats_.routels_calls > 0 {
+            let s = &self.stats_;
+            if s.routels_declined.is_empty() || s.routels_orig > 0 {
+                crate::highs_log_user!(
+                    opts,
+                    HighsLogType::kInfo,
+                    "  Routing LS        {} nodes, {} runs, {} iterations, {} accepted, {} best, {} submitted, {} improved, {} LP, {} work, {} s\n",
+                    s.routels_nodes,
+                    1 + s.routels_reruns,
+                    s.routels_iters,
+                    s.routels_accepted,
+                    s.routels_best,
+                    s.routels_submitted,
+                    s.routels_found,
+                    s.routels_lp,
+                    s.routels_work,
+                    c_fmt_g(s.routels_s, 4)
+                );
+                if s.routels_orig > 0 {
+                    crate::highs_log_user!(
+                        opts,
+                        HighsLogType::kInfo,
+                        "  Routing LS        read on the original model, {} points not mapped, {} rejected\n",
+                        s.routels_orig_unmapped,
+                        s.routels_orig_rejected
+                    );
+                }
+            } else {
+                // on by default: a declined model keeps the user log it had with the option
+                // off; the reason is printed at log_dev_level >= 1
+                crate::highs_log_dev!(
+                    opts,
+                    HighsLogType::kInfo,
+                    "  Routing LS        declined: {}{}\n",
+                    s.routels_declined,
+                    if s.routels_orig_declined.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" (original model: {})", s.routels_orig_declined)
+                    }
+                );
+            }
+        }
+        if self.options_mip_.mip_fcnd_ls && !self.submip && self.stats_.fcndls_calls > 0 {
+            let s = &self.stats_;
+            if s.fcndls_declined.is_empty() {
+                crate::highs_log_user!(
+                    opts,
+                    HighsLogType::kInfo,
+                    "  Fixed-charge LS   {} designs, {} links, {} slope LPs, {} patterns, {} submitted, {} improved, {} LP, {} LP solves, {} LP iterations, stop {}, {} s\n",
+                    s.fcndls_designs,
+                    s.fcndls_links,
+                    s.fcndls_iters,
+                    s.fcndls_patterns,
+                    s.fcndls_submitted,
+                    s.fcndls_found,
+                    s.fcndls_lp,
+                    s.fcndls_lp_solves,
+                    s.fcndls_lp_iters,
+                    s.fcndls_stop,
+                    c_fmt_g(s.fcndls_s, 4)
+                );
+            } else {
+                // on by default: the reason only at log_dev_level >= 1, as for Routing LS
+                crate::highs_log_dev!(
+                    opts,
+                    HighsLogType::kInfo,
+                    "  Fixed-charge LS   declined: {}\n",
+                    s.fcndls_declined
+                );
+            }
+        }
+        if self.options_mip_.mip_cover_ls && !self.submip && self.stats_.coverls_calls > 0 {
+            let s = &self.stats_;
+            if s.coverls_declined.is_empty() {
+                let greedy = s
+                    .coverls_greedy
+                    .map_or_else(|| "none".to_string(), |g| c_fmt_g(g, 10));
+                crate::highs_log_user!(
+                    opts,
+                    HighsLogType::kInfo,
+                    "  Cover LS          {} cover, {} partition, {} packing rows, {} columns, greedy {}, {} submitted, {} improved, {} LP, {} work, stop {}, {} s\n",
+                    s.coverls_cover_rows,
+                    s.coverls_part_rows,
+                    s.coverls_pack_rows,
+                    s.coverls_cols,
+                    greedy,
+                    s.coverls_submitted,
+                    s.coverls_found,
+                    s.coverls_lp,
+                    s.coverls_work,
+                    s.coverls_stop,
+                    c_fmt_g(s.coverls_s, 4)
+                );
+                crate::highs_log_user!(
+                    opts,
+                    HighsLogType::kInfo,
+                    "  Cover LS methods  {}\n",
+                    s.coverls_methods
+                );
+            } else {
+                // on by default: the reason only at log_dev_level >= 1, as for Routing LS
+                crate::highs_log_dev!(
+                    opts,
+                    HighsLogType::kInfo,
+                    "  Cover LS          declined: {}\n",
+                    s.coverls_declined
+                );
+            }
+        }
+        if self.options_mip_.mip_cover_ls_pre && !self.submip && self.stats_.coverls_pre_calls > 0 {
+            let s = &self.stats_;
+            if s.coverls_pre_declined.is_empty() {
+                let g = |v: Option<f64>| v.map_or_else(|| "none".to_string(), |g| c_fmt_g(g, 10));
+                crate::highs_log_user!(
+                    opts,
+                    HighsLogType::kInfo,
+                    "  Cover LS pre      {} rows, {} columns, greedy {}, best {}, {} work, stop {}, {} s, {}\n",
+                    s.coverls_pre_rows,
+                    s.coverls_pre_cols,
+                    g(s.coverls_pre_greedy),
+                    g(s.coverls_pre_obj),
+                    s.coverls_pre_work,
+                    s.coverls_pre_stop,
+                    c_fmt_g(s.coverls_pre_s, 4),
+                    s.coverls_pre_start
+                );
+                crate::highs_log_user!(
+                    opts,
+                    HighsLogType::kInfo,
+                    "  Cover LS pre meth {}\n",
+                    s.coverls_pre_methods
+                );
+                crate::highs_log_user!(
+                    opts,
+                    HighsLogType::kInfo,
+                    "  Cover LS pre post {} s after presolve, completion {} work\n",
+                    c_fmt_g(s.coverls_pre_after_s, 4),
+                    s.coverls_pre_complete_work
+                );
+            } else {
+                // on by default: the reason only at log_dev_level >= 1, as for Routing LS
+                crate::highs_log_dev!(
+                    opts,
+                    HighsLogType::kInfo,
+                    "  Cover LS pre      declined: {}\n",
+                    s.coverls_pre_declined
+                );
+            }
+        }
+        if self.options_mip_.mip_degenerate_duals_quota > 0.0 && !self.submip {
+            let s = &self.stats_;
+            crate::highs_log_user!(
+                opts,
+                HighsLogType::kInfo,
+                "  Degenerate duals  {} calls, {} BTRAN, {} duals, {} proofs, {} s\n",
+                s.degdual_calls,
+                s.degdual_btran,
+                s.degdual_duals,
+                s.degdual_proofs,
+                c_fmt_g(s.degdual_s, 4)
             );
         }
         if self.options_mip_.mip_node_rounding > 0 && !self.submip {

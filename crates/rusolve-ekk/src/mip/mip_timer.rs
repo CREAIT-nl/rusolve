@@ -92,8 +92,93 @@ pub const kToMipClock: i32 = 88;
 
 /// HiGHS: MipTimer.h::initialiseMipProfilingNames (lines 123-211)
 /// C++: `static void initialiseMipProfilingNames(std::vector<std::string> & name)`
+///
+/// `name` must hold `kToMipClock` entries. The names of the sub-solver clocks that the C++
+/// header leaves in a comment (`kMipClockImplboundSepa` ... `kMipClockModKSepa`) stay empty.
 pub fn initialise_mip_profiling_names(name: &mut Vec<String>) {
-    // stub (timers / debug solution are not ported)
+    debug_assert_eq!(name.len(), kToMipClock as usize);
+    let mut set = |clock: i32, text: &str| name[clock as usize] = text.to_string();
+    // Level 1 - Should correspond to kMipClockTotal
+    set(kMipClockInit, "Initialise");
+    set(kMipClockRunPresolve, "Run presolve");
+    set(kMipClockRunSetup, "Run setup");
+    set(kMipClockFeasibilityJump, "Feasibility jump");
+    set(kMipClockTrivialHeuristics, "Trivial heuristics");
+    set(kMipClockEvaluateRootNode, "Evaluate root node");
+    set(kMipClockPerformAging0, "Perform aging 0");
+    set(kMipClockSearch, "Search");
+
+    // Evaluate root node
+    set(kMipClockStartSymmetryDetection, "Start symmetry detection");
+    set(kMipClockStartAnalyticCentreComputation, "A-centre - start");
+    set(kMipClockEvaluateRootLp, "Evaluate root LP");
+    set(kMipClockSeparateLpCuts, "Separate LP cuts");
+    set(kMipClockRandomizedRounding, "Randomized rounding");
+    set(kMipClockPerformRestart, "Perform restart");
+    set(kMipClockRootSeparation, "Root separation");
+    set(
+        kMipClockFinishAnalyticCentreComputation,
+        "A-centre - finish",
+    );
+    set(kMipClockRootCentralRounding, "Root central rounding");
+    set(kMipClockRootSeparationRound0, "Root separation round 0");
+    set(
+        kMipClockRootHeuristicsReducedCost,
+        "Root heuristics reduced cost",
+    );
+    set(kMipClockRootSeparationRound1, "Root separation round 1");
+    set(kMipClockRootHeuristicsRens, "Root heuristics RENS");
+    set(kMipClockRootSeparationRound2, "Root separation round 2");
+    set(kMipClockRootFeasibilityPump, "Root feasibility pump");
+    set(kMipClockRootSeparationRound3, "Root separation round 3");
+    set(kMipClockEvaluateRootNode0, "kMipClockEvaluateRootNode0");
+    set(kMipClockEvaluateRootNode1, "kMipClockEvaluateRootNode1");
+    set(kMipClockEvaluateRootNode2, "kMipClockEvaluateRootNode2");
+
+    // Separation
+    set(kMipClockRootSeparationRound, "Separation");
+    set(
+        kMipClockRootSeparationFinishAnalyticCentreComputation,
+        "A-centre - finish",
+    );
+    set(kMipClockRootSeparationCentralRounding, "Central rounding");
+    set(kMipClockRootSeparationEvaluateRootLp, "Evaluate root LP");
+
+    // Presolve - Should correspond to kMipClockRunPresolve
+    set(kMipClockProbingPresolve, "Probing - presolve");
+    set(kMipClockEnumerationPresolve, "Enumeration - presolve");
+
+    // Search - Should correspond to kMipClockSearch
+    set(kMipClockPerformAging1, "Perform aging 1");
+    set(kMipClockDive, "Dive");
+    set(kMipClockOpenNodesToQueue0, "Open nodes to queue 0");
+    set(kMipClockDomainPropgate, "Domain propagate");
+    set(kMipClockPruneInfeasibleNodes, "Prune infeasible nodes");
+    set(kMipClockUpdateLocalDomain, "Update local domain");
+    set(kMipClockNodeSearch, "Node search");
+
+    // Dive - Should correspond to kMipClockDive
+    set(kMipClockDiveEvaluateNode, "Evaluate node");
+    set(kMipClockDivePrimalHeuristics, "Dive primal heuristics");
+    set(kMipClockTheDive, "The dive");
+    set(kMipClockBacktrackPlunge, "Backtrack plunge");
+    set(kMipClockPerformAging2, "Perform aging 2");
+
+    // Primal heuristics - Should correspond to kMipDiveClockPrimalHeuristics
+    set(kMipClockDiveRandomizedRounding, "Dive Randomized rounding");
+    set(kMipClockDiveRens, "Dive RENS");
+    set(kMipClockDiveRins, "Dive RINS");
+
+    // Node search
+    set(kMipClockCurrentNodeToQueue, "Current node to queue");
+    set(kMipClockSearchBacktrack, "Search backtrack");
+    set(kMipClockNodePrunedLoop, "Pruned loop search");
+    set(kMipClockOpenNodesToQueue1, "Open nodes to queue 1");
+    set(kMipClockEvaluateNode1, "Evaluate node 1");
+    set(kMipClockNodeSearchSeparation, "Node search separation");
+    set(kMipClockStoreBasis, "Store basis");
+
+    set(kMipClockProbingImplications, "Probing - implications");
 }
 
 impl MipTimer {
@@ -246,54 +331,123 @@ impl MipTimer {
     }
 }
 
-/// HiGHS: HStruct.h::HighsProfiling (lines 175-205), reduced to the three
-/// presolve/solve/postsolve clocks that `solvingReport` prints (clocks past
-/// `kToPresolveSolvePostsolve` are ignored exactly as C++ ignores clocks at or
-/// past `num_profiling_clock_`). One MIP record: the port gives every
-/// (sub-)MIP its own profiler, so the sub-MIP record stays empty and sub-MIP time is
-/// inside the calling MIP's Solve time. Reporting only: nothing reads these clocks.
+/// Number of profiling clocks the port keeps: every clock up to `kToMipClock`.
+const NUM_CLOCKS: usize = kToMipClock as usize;
+
+/// HiGHS: HStruct.h::HighsProfiling (lines 175-205), one MIP record. The port gives every
+/// (sub-)MIP its own profiler, so the sub-MIP record stays empty and sub-MIP time is inside the
+/// calling MIP's Solve time.
+///
+/// Reporting only: nothing in the search reads these clocks. HiGHS records the MIP clocks (ids
+/// from `kFromMipClock` up to `kToMipClock`) only with `highs_analysis_level &
+/// kHighsAnalysisLevelMipTime` and `log_dev_level > 0` (`mip_` is then true); the port always
+/// records them, so `stats.phases.clocks` is there without a flag. `mip_()` stays false, so the
+/// "MIP-Timing" log lines of HiGHS stay silent. Clocks 0-2 (presolve, solve, postsolve) behave as
+/// before: `solvingReport` reads them.
+///
+/// The MIP clocks (id >= 3) are recorded only on the thread that called `HighsMipSolver::run`
+/// (`bind_thread`), because tasks of a parallel round reach the solver through an aliased
+/// reference and must not write to the profiler.
 #[derive(Clone, Debug)]
 pub struct HighsProfiling {
     /// C++ `timer->read()` origin: the clocks run on a monotonic instant.
     origin: std::time::Instant,
-    num_call: [HighsInt; 3],
-    run_time: [f64; 3],
+    num_call: [HighsInt; NUM_CLOCKS],
+    run_time: [f64; NUM_CLOCKS],
     /// Start time of a running clock, `None` when stopped (C++ stores `-time_start`).
-    start_time: [Option<f64>; 3],
+    start_time: [Option<f64>; NUM_CLOCKS],
+    /// The id of the clock started most recently (any clock above `kToPresolveSolvePostsolve`
+    /// that was recorded), -1 before the first start. Reporting only.
+    pub last_started: HighsInt,
+    /// The thread of `HighsMipSolver::run`; MIP clocks from other threads are ignored.
+    owner: Option<std::thread::ThreadId>,
 }
 
 impl Default for HighsProfiling {
     fn default() -> Self {
         Self {
             origin: std::time::Instant::now(),
-            num_call: [0; 3],
-            run_time: [0.0; 3],
-            start_time: [None; 3],
+            num_call: [0; NUM_CLOCKS],
+            run_time: [0.0; NUM_CLOCKS],
+            start_time: [None; NUM_CLOCKS],
+            last_started: -1,
+            owner: None,
         }
     }
+}
+
+/// C++ `HighsProfiling::name`: Presolve, Solve, Postsolve, then `initialiseMipProfilingNames`.
+fn clock_names() -> &'static [String] {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut name = vec![String::new(); NUM_CLOCKS];
+        name[kPresolveTime as usize] = "Presolve".to_string();
+        name[kSolveTime as usize] = "Solve".to_string();
+        name[kPostsolveTime as usize] = "Postsolve".to_string();
+        initialise_mip_profiling_names(&mut name);
+        name
+    })
 }
 
 impl HighsProfiling {
     fn now(&self) -> f64 {
         self.origin.elapsed().as_secs_f64()
     }
+    /// True when `profiling_clock` is a clock the port records, from this thread.
+    fn records(&self, profiling_clock: HighsInt) -> bool {
+        if profiling_clock < 0 || profiling_clock as usize >= NUM_CLOCKS {
+            return false;
+        }
+        profiling_clock < 3 || self.owner.is_none_or(|t| t == std::thread::current().id())
+    }
+    /// Makes the calling thread the one whose MIP clocks are recorded (`HighsMipSolver::run`).
+    pub fn bind_thread(&mut self) {
+        self.owner = Some(std::thread::current().id());
+    }
+    /// C++ `HighsProfiling::name[profiling_clock]` (empty for a clock HiGHS leaves unnamed).
+    pub fn name(profiling_clock: HighsInt) -> &'static str {
+        clock_names()
+            .get(profiling_clock as usize)
+            .map_or("", |s| s.as_str())
+    }
+    /// The name of a clock for the report: `name`, or `clock_<id>` for a clock HiGHS leaves unnamed.
+    pub fn label(profiling_clock: HighsInt) -> String {
+        // HiGHS gives two pairs of clocks the same name; the root-separation copy gets a prefix
+        // so that a map keyed by label keeps both.
+        match profiling_clock {
+            kMipClockRootSeparationEvaluateRootLp => {
+                return "Root separation - Evaluate root LP".to_string();
+            }
+            kMipClockRootSeparationFinishAnalyticCentreComputation => {
+                return "Root separation - A-centre - finish".to_string();
+            }
+            _ => {}
+        }
+        match Self::name(profiling_clock) {
+            "" => format!("clock_{profiling_clock}"),
+            name => name.to_string(),
+        }
+    }
     /// HiGHS: HStruct.cpp::HighsProfiling::start
     pub fn start(&mut self, profiling_clock: HighsInt, restart: bool) {
-        let ci = profiling_clock as usize;
-        if ci >= 3 {
+        if !self.records(profiling_clock) {
             return;
         }
+        let ci = profiling_clock as usize;
         self.start_time[ci] = Some(self.now());
+        if profiling_clock >= 3 {
+            self.last_started = profiling_clock;
+        }
         if restart {
             self.num_call[ci] -= 1;
         }
     }
     /// HiGHS: HStruct.cpp::HighsProfiling::stop
     pub fn stop(&mut self, profiling_clock: HighsInt) {
-        let ci = profiling_clock as usize;
-        if ci >= 3 {
+        if !self.records(profiling_clock) {
             return;
         }
+        let ci = profiling_clock as usize;
         if let Some(t0) = self.start_time[ci].take() {
             self.num_call[ci] += 1;
             self.run_time[ci] += self.now() - t0;
@@ -301,19 +455,19 @@ impl HighsProfiling {
     }
     /// HiGHS: HStruct.cpp::HighsProfiling::read (the MIP record)
     pub fn read(&self, profiling_clock: HighsInt) -> f64 {
-        let ci = profiling_clock as usize;
-        if ci >= 3 {
+        if profiling_clock < 0 || profiling_clock as usize >= NUM_CLOCKS {
             return -kHighsInf;
         }
+        let ci = profiling_clock as usize;
         let running = self.start_time[ci].map_or(0.0, |t0| self.now() - t0);
         self.run_time[ci] + running
     }
     /// HiGHS: HStruct.cpp::HighsProfiling::numCall (the MIP record)
     pub fn num_call(&self, profiling_clock: HighsInt) -> HighsInt {
-        let ci = profiling_clock as usize;
-        if ci >= 3 {
+        if profiling_clock < 0 || profiling_clock as usize >= NUM_CLOCKS {
             return 0;
         }
+        let ci = profiling_clock as usize;
         self.num_call[ci] + HighsInt::from(self.start_time[ci].is_some())
     }
     /// HiGHS: HStruct.cpp::HighsProfiling::setSubMip (stub)
@@ -334,8 +488,39 @@ impl HighsProfiling {
     }
     /// HiGHS: HStruct.cpp::HighsProfiling::running (the MIP record)
     pub fn running(&self, profiling_clock: HighsInt) -> bool {
-        (profiling_clock as usize) < 3 && self.start_time[profiling_clock as usize].is_some()
+        profiling_clock >= 0
+            && (profiling_clock as usize) < NUM_CLOCKS
+            && self.start_time[profiling_clock as usize].is_some()
     }
     /// HiGHS: HStruct.cpp::HighsProfiling::solveCall (stub)
     pub fn solve_call(&mut self, model: &str, submip: bool) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The report keys clocks by label, so two clocks must never share one.
+    #[test]
+    fn labels_are_distinct() {
+        let mut seen = std::collections::HashMap::new();
+        for id in 0..kToMipClock {
+            let label = HighsProfiling::label(id);
+            if let Some(other) = seen.insert(label.clone(), id) {
+                panic!("clocks {other} and {id} share the label {label:?}");
+            }
+        }
+        assert_eq!(
+            HighsProfiling::label(kMipClockRootSeparationEvaluateRootLp),
+            "Root separation - Evaluate root LP"
+        );
+        assert_eq!(
+            HighsProfiling::name(kMipClockEvaluateRootLp),
+            "Evaluate root LP"
+        );
+        assert_eq!(
+            HighsProfiling::name(kMipClockRootSeparationEvaluateRootLp),
+            "Evaluate root LP"
+        );
+    }
 }

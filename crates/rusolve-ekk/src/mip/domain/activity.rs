@@ -6,6 +6,21 @@
 
 use crate::prelude::*;
 
+/// Not in HiGHS: a pure-performance shortcut for `propagate_row_upper` and `propagate_row_lower`.
+/// With no infinite contribution, the bound a row implies for a column with coefficient `val` is
+/// `lb + slack / |val|` (an upper bound) or `ub - slack / |val|` (a lower bound), where `slack` is
+/// the row's side minus its min (or max) activity. When `slack >= |val| * (ub - lb + 1)` that
+/// bound lies at least 1 beyond the column's current bound on the same side, which `adjusted_ub`
+/// and `adjusted_lb` never accept, so the column can be skipped without changing any result.
+/// The relative margin is many orders of magnitude above the rounding error of the test.
+/// Infinite bounds give an infinite `cap`, so such columns are never skipped.
+#[inline(always)]
+fn cannot_tighten(slack: f64, mag: f64, val: f64, lb: f64, ub: f64) -> bool {
+    let a = val.abs();
+    let cap = a * (ub - lb + 1.0);
+    slack - cap > 1e-9 * (mag + a * (ub.abs() + lb.abs() + 1.0))
+}
+
 impl HighsDomain {
     /// HiGHS: HighsDomain.cpp::HighsDomain::computeMinActivity (lines 1260-1303)
     /// HiGHS latest (#3184, c5ebac196): HighsDomain.cpp::HighsDomain::computeMinActivity (lines 1276-1303)
@@ -287,7 +302,23 @@ impl HighsDomain {
             return 0;
         }
         let mut numchgs: HighsInt = 0;
+        // Pure-performance prefilter (see `cannot_tighten`), only without infinite contributions.
+        let act = f64::from(*minactivity);
+        let slack = if ninfmin == 0 { rupper - act } else { f64::NAN };
+        let mag = rupper.abs() + act.abs();
         for i in 0..rlen as usize {
+            if ninfmin == 0 {
+                let col = rindex[i] as usize;
+                if cannot_tighten(
+                    slack,
+                    mag,
+                    rvalue[i],
+                    self.col_lower_[col],
+                    self.col_upper_[col],
+                ) {
+                    continue;
+                }
+            }
             // HiGHS #3184 (mip_cdouble_act_contrib): HighsDomain.cpp line 1423 at c5ebac196
             let minresact: HighsCDouble = if self.x1_cdouble_act_contrib {
                 let actcontribution = activity_contribution_min_cd(
@@ -382,7 +413,23 @@ impl HighsDomain {
             return 0;
         }
         let mut numchgs: HighsInt = 0;
+        // Pure-performance prefilter (see `cannot_tighten`), only without infinite contributions.
+        let act = f64::from(*maxactivity);
+        let slack = if ninfmax == 0 { act - rlower } else { f64::NAN };
+        let mag = rlower.abs() + act.abs();
         for i in 0..rlen as usize {
+            if ninfmax == 0 {
+                let col = rindex[i] as usize;
+                if cannot_tighten(
+                    slack,
+                    mag,
+                    rvalue[i],
+                    self.col_lower_[col],
+                    self.col_upper_[col],
+                ) {
+                    continue;
+                }
+            }
             // HiGHS #3184 (mip_cdouble_act_contrib): HighsDomain.cpp line 1466 at c5ebac196
             let maxresact: HighsCDouble = if self.x1_cdouble_act_contrib {
                 let actcontribution = activity_contribution_max_cd(

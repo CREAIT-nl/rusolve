@@ -213,6 +213,7 @@
               "additionalProperties": false,
               "properties": {
                 "time_s": {"type": "number", "minimum": 0},
+                "probing_time_s": {"description": "Wall seconds of the ProbingPresolve clock (`Probing - presolve`) at the end of the first MIP presolve.", "type": "number", "minimum": 0},
                 "status": {"description": "HighsPresolveStatus of the last MIP presolve.", "type": "string"},
                 "restarts": {"description": "HighsMipSolverData::num_restarts.", "type": "integer", "minimum": 0},
                 "rows_before": {"type": "integer", "minimum": 0},
@@ -241,8 +242,31 @@
               "properties": {
                 "lp_iterations": {"description": "HighsMipSolverData::firstrootlpiters: LP iterations of the first root LP solve.", "type": "integer", "minimum": 0},
                 "lp_objective": {"description": "HighsMipSolverData::firstlpsolobj; null when no root LP was solved.", "type": ["number", "null"]},
-                "node_time_s": {"description": "Wall seconds in the root node: root LP, root separation and root heuristics (the port has no separate clock for them).", "type": "number", "minimum": 0}
+                "node_time_s": {"description": "Wall seconds in the root node: root LP, root separation and root heuristics (the `clocks` split it).", "type": "number", "minimum": 0},
+                "start_s": {"description": "Wall seconds since the start of the MIP solve when the first root evaluation started; null when the root was never reached.", "type": ["number", "null"], "minimum": 0}
               }
+            },
+            "clocks": {
+              "description": "The HiGHS profiling clocks (MipTimer.h names) that ran at least once: wall seconds and number of calls. The port records them always; a clock can run inside another one (the root clocks inside `Evaluate root node`, `Root separation round` inside `Root separation`). Reporting only.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "required": ["time_s", "calls"],
+                "additionalProperties": false,
+                "properties": {
+                  "time_s": {"type": "number", "minimum": 0},
+                  "calls": {"type": "integer", "minimum": 1}
+                }
+              }
+            },
+            "clocks_running_at_root_exit": {
+              "description": "Names of the profiling clocks that were running when the root evaluation last returned, before its own clocks were stopped. With `last_clock_started` it says where the root was when it ended, for example on the time limit.",
+              "type": "array",
+              "items": {"type": "string"}
+            },
+            "last_clock_started": {
+              "description": "Name of the profiling clock started most recently at that moment; null when none was started.",
+              "type": ["string", "null"]
             },
             "cuts": {
               "type": "object",
@@ -315,7 +339,8 @@
                     "additionalProperties": false,
                     "properties": {
                       "iterations": {"type": "integer", "minimum": 0},
-                      "solves": {"type": "integer", "minimum": 0}
+                      "solves": {"type": "integer", "minimum": 0},
+                      "time_s": {"description": "Wall seconds of the LP solves of this source.", "type": "number", "minimum": 0}
                     }
                   }
                 }
@@ -384,7 +409,24 @@
               }
             },
             "primal_dual_integral": {"type": ["number", "null"]},
-            "total_time_s": {"type": "number", "minimum": 0}
+            "total_time_s": {"type": "number", "minimum": 0},
+            "relax_fix": {
+              "description": "Present only when the relax-and-fix start heuristic ran (`mip_relax_fix`, docs/design/relax-fix.md): the distinct periods found among the integer columns, the windows of the construction, the sub-problems solved, the objective of the construction and of the point after the improvement passes (null when none), its seconds, the work units of all sub-solves, whether the time backstop cut a sub-solve (then the start may depend on machine speed), whether a start was installed, and why not.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "periods": {"type": "integer", "minimum": 0},
+                "windows": {"type": "integer", "minimum": 0},
+                "sub_solves": {"type": "integer", "minimum": 0},
+                "construction_objective": {"type": ["number", "null"]},
+                "objective": {"type": ["number", "null"]},
+                "time_s": {"type": "number", "minimum": 0},
+                "work": {"type": "integer", "minimum": 0},
+                "clock_bound": {"type": "boolean"},
+                "installed": {"type": "boolean"},
+                "status": {"type": "string"}
+              }
+            }
           }
         },
         "wasm": {

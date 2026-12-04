@@ -29,6 +29,12 @@ struct DomCtx<'a> {
     /// HiGHS 1.16 #3472 (h16_dominated_cols) C++ `check_rowpositions`: row positions copied by
     /// `getRowPositions` in checkRow (1.16.0 line 148); inert when the flag is off
     check_rowpositions: Vec<HighsInt>,
+    /// rusolve (not HiGHS), performance only: per row, the position list `getRowPositions`
+    /// returned the last time `checkRow` scanned the row in this call (empty when never), and
+    /// `HPresolve::link_epoch` at that time (`u64::MAX` when never). Used by
+    /// `dom_check_row_positions`; empty when `h16_dominated_cols` is off.
+    row_positions_cache: Vec<Vec<HighsInt>>,
+    row_positions_epoch: Vec<u64>,
 }
 
 /// C++ lambda `isBinary` of dominatedColumns (reads the presolved model).
@@ -469,8 +475,32 @@ fn dom_check_row_positions(
     if this.row_deleted[row as usize] != 0 {
         return HPresolveResult::kOk;
     }
-    let mut check_rowpositions = std::mem::take(&mut dc.check_rowpositions);
-    this.get_row_positions(row, &mut check_rowpositions);
+    // rusolve (not HiGHS), performance only: reuse the row's position list from an earlier
+    // scan when no nonzero was linked since. The nonzeros of a row only grow through `link`,
+    // which bumps `link_epoch`, and a freed slot is reused only through `link`. So with the
+    // epoch unchanged the stored list is the list `getRowPositions` would return now, plus the
+    // positions unlinked since; those have `a_value == 0` (unlink zeroes it) and are skipped by
+    // the stale-position test below, which runs before anything else. The in-order walk is in
+    // ascending column order whatever the splay tree's shape, so the order is the same too.
+    // On models where one short row serves many columns (set covering) the walk of the row's
+    // splay tree dominated the run time.
+    let ru = row as usize;
+    let mut check_rowpositions = if dc.row_positions_epoch.is_empty() {
+        std::mem::take(&mut dc.check_rowpositions)
+    } else {
+        std::mem::take(&mut dc.row_positions_cache[ru])
+    };
+    if !dc.row_positions_epoch.is_empty() && dc.row_positions_epoch[ru] == this.link_epoch {
+        // the work units `get_row_positions` reports (reporting-only)
+        if this.rowroot[ru] != -1 {
+            crate::work::add_presolve_units(this.rowsize[ru] as u64);
+        }
+    } else {
+        this.get_row_positions(row, &mut check_rowpositions);
+        if !dc.row_positions_epoch.is_empty() {
+            dc.row_positions_epoch[ru] = this.link_epoch;
+        }
+    }
     for &pos in check_rowpositions.iter() {
         let p = pos as usize;
         if this.a_value[p] == 0.0 || this.a_row[p] != row {
@@ -544,7 +574,11 @@ fn dom_check_row_positions(
             }
         }
     }
-    dc.check_rowpositions = check_rowpositions;
+    if dc.row_positions_epoch.is_empty() {
+        dc.check_rowpositions = check_rowpositions;
+    } else {
+        dc.row_positions_cache[ru] = check_rowpositions;
+    }
     HPresolveResult::kOk
 }
 
@@ -673,7 +707,15 @@ impl HPresolve {
             num_fixed_cols_pred_bnd_analysis: 0,
             num_modified_bnds_pred_bnd_analysis: 0,
             check_rowpositions: Vec::new(),
+            row_positions_cache: Vec::new(),
+            row_positions_epoch: Vec::new(),
         };
+        // rusolve (not HiGHS), performance only: see `dom_check_row_positions`
+        if self.options.h16_dominated_cols {
+            let num_row = self.model.num_row_ as usize;
+            dc.row_positions_cache = vec![Vec::new(); num_row];
+            dc.row_positions_epoch = vec![u64::MAX; num_row];
+        }
 
         for i in 0..self.a_value.len() {
             if self.a_value[i] == 0.0 {
@@ -2217,5 +2259,84 @@ mod h16_enum_tests {
             (obj - optimum).abs() < 1e-6,
             "off: {obj} vs brute force {optimum}"
         );
+    }
+}
+
+#[cfg(test)]
+mod row_positions_cache_tests {
+    //! `dom_check_row_positions` reuses a row's position list while `HPresolve::link_epoch` is
+    //! unchanged. These tests pin what that reuse relies on.
+    use super::*;
+    use crate::prelude::*;
+    use crate::util::highs_timer::HighsTimer;
+
+    /// Two rows: row 0 holds columns 0..4, row 1 holds columns 0 and 2.
+    fn two_row_presolve() -> HPresolve {
+        let mut lp = HighsLp::default();
+        lp.num_col_ = 4;
+        lp.num_row_ = 2;
+        lp.col_cost_ = vec![1.0; 4];
+        lp.col_lower_ = vec![0.0; 4];
+        lp.col_upper_ = vec![1.0; 4];
+        lp.row_lower_ = vec![1.0, 1.0];
+        lp.row_upper_ = vec![kHighsInf, kHighsInf];
+        lp.integrality_ = vec![HighsVarType::kInteger; 4];
+        lp.a_matrix_.format_ = MatrixFormat::kColwise;
+        lp.a_matrix_.num_col_ = 4;
+        lp.a_matrix_.num_row_ = 2;
+        lp.a_matrix_.start_ = vec![0, 2, 3, 5, 6];
+        lp.a_matrix_.index_ = vec![0, 1, 0, 0, 1, 0];
+        lp.a_matrix_.value_ = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+        let mut options = HighsOptions::default();
+        options.output_flag = false;
+        options.h16_presolve_rules = false;
+        let mut timer = HighsTimer::default();
+        timer.start();
+        let mut presolve = HPresolve::default();
+        assert!(presolve.ok_set_input(lp, &options, options.presolve_reduction_limit, Some(timer)));
+        let (model, opts) = (presolve.model.clone(), presolve.options.clone());
+        presolve.analysis_.setup(&model, &opts, true);
+        presolve
+    }
+
+    /// Unlinking leaves `link_epoch` alone and zeroes `a_value`, so a stored list filtered by the
+    /// stale-position test (`a_value == 0 || a_row != row`) equals a fresh walk, in the same
+    /// order. Linking a nonzero, also into a freed slot, moves the epoch.
+    #[test]
+    fn stored_row_positions_match_fresh_walk_until_link() {
+        let mut presolve = two_row_presolve();
+        let mut stored = Vec::new();
+        presolve.get_row_positions(0, &mut stored);
+        assert_eq!(stored.len(), 4);
+        let epoch = presolve.link_epoch;
+
+        let p1 = presolve.find_nonzero(0, 1);
+        let p2 = presolve.find_nonzero(0, 2);
+        assert!(p1 != -1 && p2 != -1);
+        presolve.unlink(p1);
+        presolve.unlink(p2);
+        assert_eq!(presolve.link_epoch, epoch);
+
+        let mut fresh = Vec::new();
+        presolve.get_row_positions(0, &mut fresh);
+        let filtered: Vec<HighsInt> = stored
+            .iter()
+            .copied()
+            .filter(|&p| presolve.a_value[p as usize] != 0.0 && presolve.a_row[p as usize] == 0)
+            .collect();
+        assert_eq!(filtered, fresh);
+        assert_eq!(
+            fresh
+                .iter()
+                .map(|&p| presolve.a_col[p as usize])
+                .collect::<Vec<_>>(),
+            vec![0, 3]
+        );
+
+        // the new nonzero takes a freed slot (one of p1, p2) through `link`
+        presolve.add_to_matrix(1, 1, 7.0);
+        let p_new = presolve.find_nonzero(1, 1);
+        assert!(p_new == p1 || p_new == p2);
+        assert_ne!(presolve.link_epoch, epoch);
     }
 }

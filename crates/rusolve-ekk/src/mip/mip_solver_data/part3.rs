@@ -225,8 +225,11 @@ impl HighsMipSolver {
     /// `let mut sepa = HighsSeparation::new(self); sepa.set_lp_relaxation(Some(0));`.
     /// `goto restart` -> `loop { .. continue .. }` around the body from `restart:`.
     ///
-    /// Profiling is a stub (mip_timer.rs): the `profiling->start/stop` calls, the
-    /// `if (profiling->mip_)` timing messages and `clockOff` (a no-op) are omitted.
+    /// The `profiling->start/stop` calls and `clockOff` are ported (`mip_timer.rs`; recorded
+    /// always, reporting only). The `if (profiling->mip_)` timing messages are omitted, because
+    /// `mip_` is false. Port-only code (the levers) has no clocks. Deviations in the placement:
+    /// the `clock_off` before `return` after `perform_restart` when `terminate()` is true (C++
+    /// leaves the clock running), and in the two returns of the symmetry lever.
     /// `HIGHS_DEBUGSOL` is not defined in the reference build, so its block is omitted.
     /// `compute_analytic_centre` is `true` unless `mip_skip_analytic_centre` (rusolve, off), so its `printf` branch is dead.
     #[allow(clippy::needless_range_loop)]
@@ -242,16 +245,24 @@ impl HighsMipSolver {
         let mut sym_data: Option<Box<HighsMipSolverData_SymmetryDetectionData>> = None;
         crate::parallel::highs_parallel::task_group(|tg| {
             'restart: loop {
+                self.profiling_.start(kMipClockEvaluateRootNode0, false);
                 let mut sym_early = false;
                 let mut sym_stash: Option<SymmetryStash> = None;
                 let sym_lazy = (self.options_mip_.mip_orbitope_root_fix
                     || self.options_mip_.mip_orbitope_full_fix)
                     && !self.submip;
                 if self.mipdata_.detect_symmetries && !sym_lazy {
+                    self.profiling_
+                        .start(kMipClockStartSymmetryDetection, false);
                     self.start_symmetry_detection(tg, &mut sym_data);
+                    self.profiling_.stop(kMipClockStartSymmetryDetection);
                 }
                 if compute_analytic_centre && !self.mipdata_.analytic_center_computed {
+                    self.profiling_
+                        .start(kMipClockStartAnalyticCentreComputation, false);
                     self.start_analytic_center_computation(tg);
+                    self.profiling_
+                        .stop(kMipClockStartAnalyticCentreComputation);
                 }
 
                 // lp.getLpSolver().setOptionValue("dual_simplex_cost_perturbation_multiplier", 10.0);
@@ -301,7 +312,9 @@ impl HighsMipSolver {
                         .set_option_value_bool("output_flag", output_flag);
                 }
 
+                self.profiling_.start(kMipClockEvaluateRootLp, false);
                 let mut status = self.evaluate_root_lp(worker);
+                self.profiling_.stop(kMipClockEvaluateRootLp);
                 if self.mipdata_.num_restarts == 0 {
                     self.mipdata_.firstrootlpiters = self.mipdata_.total_lp_iterations;
                 }
@@ -319,7 +332,7 @@ impl HighsMipSolver {
                 if status == HighsLpRelaxation_Status::kInfeasible
                     || status == HighsLpRelaxation_Status::kUnbounded
                 {
-                    return;
+                    return self.clock_off();
                 }
 
                 self.mipdata_.firstlpsol = self.get_lp_2().get_solution().col_value.clone();
@@ -374,12 +387,12 @@ impl HighsMipSolver {
                     if self.mipdata_.domains[0].infeasible() {
                         self.mipdata_.pruned_treeweight = HighsCDouble::from(1.0);
                         self.modelstatus_ = HighsModelStatus::kInfeasible;
-                        return;
+                        return self.clock_off();
                     }
                     if nfixed > 0 {
                         status = self.evaluate_root_lp(worker);
                         if status == HighsLpRelaxation_Status::kInfeasible {
-                            return;
+                            return self.clock_off();
                         }
                         self.mipdata_.firstlpsol = self.get_lp_2().get_solution().col_value.clone();
                         self.mipdata_.firstlpsolobj = self.get_lp_2().get_objective();
@@ -390,14 +403,18 @@ impl HighsMipSolver {
                 if self.get_cut_pool_2().get_num_cuts() != 0 {
                     debug_assert!(self.mipdata_.num_restarts != 0);
                     let mut cutset = HighsCutSet::default();
+                    self.profiling_.start(kMipClockSeparateLpCuts, false);
                     self.mipdata_.cutpools[0].separate_lp_cuts_after_restart(&mut cutset);
+                    self.profiling_.stop(kMipClockSeparateLpCuts);
                     // HIGHS_DEBUGSOL block (debugSolution.checkCut per cut) omitted: not defined.
                     self.mipdata_.lps[0].add_cuts(&mut cutset);
+                    self.profiling_.start(kMipClockEvaluateRootLp, false);
                     status = self.evaluate_root_lp(worker);
+                    self.profiling_.stop(kMipClockEvaluateRootLp);
                     detach!(self.mipdata_.lps[0], |lp| lp
                         .remove_obsolete_rows(self, true));
                     if status == HighsLpRelaxation_Status::kInfeasible {
-                        return;
+                        return self.clock_off();
                     }
                 }
 
@@ -416,11 +433,13 @@ impl HighsMipSolver {
                         &firstlpsol
                     ));
                 }
+                self.profiling_.start(kMipClockRandomizedRounding, false);
                 detach!(self.mipdata_.heuristics, |h| h.randomized_rounding(
                     self,
                     worker,
                     &firstlpsol
                 ));
+                self.profiling_.stop(kMipClockRandomizedRounding);
                 if self.options_mip_.mip_heuristic_run_shifting {
                     detach!(self.mipdata_.heuristics, |h| h.shifting(
                         self,
@@ -431,9 +450,11 @@ impl HighsMipSolver {
                 detach!(self.mipdata_.heuristics, |h| h
                     .flush_statistics(self, worker));
 
+                self.profiling_.start(kMipClockEvaluateRootLp, false);
                 status = self.evaluate_root_lp(worker);
+                self.profiling_.stop(kMipClockEvaluateRootLp);
                 if status == HighsLpRelaxation_Status::kInfeasible {
-                    return;
+                    return self.clock_off();
                 }
 
                 // rusolve mip_first_inc_root: still no incumbent after the
@@ -464,16 +485,20 @@ impl HighsMipSolver {
                             ),
                         );
                         tg.task_wait();
+                        self.profiling_.start(kMipClockPerformRestart, false);
                         self.perform_restart();
+                        self.profiling_.stop(kMipClockPerformRestart);
                         self.mipdata_.num_restarts_root += 1;
                         if self.modelstatus_ == HighsModelStatus::kNotset {
+                            self.clock_off();
                             continue 'restart;
                         }
-                        return;
+                        return self.clock_off();
                     }
                 }
 
                 // begin separation (the MIP-Timing messages are profiling-only and omitted)
+                self.profiling_.start(kMipClockRootSeparation, false);
                 let ncol = self.num_col() as usize;
                 let mut avgdirection: Vec<f64> = vec![0.0; ncol];
                 let mut curdirection: Vec<f64> = vec![0.0; ncol];
@@ -499,7 +524,8 @@ impl HighsMipSolver {
                     self.print_display_line(kSolutionSourceNone);
 
                     if self.check_limits(0) {
-                        return;
+                        self.profiling_.stop(kMipClockRootSeparation);
+                        return self.clock_off();
                     }
 
                     if nseparounds == max_sepa_rounds {
@@ -519,10 +545,13 @@ impl HighsMipSolver {
                     nseparounds += 1;
 
                     let mut ncuts: HighsInt = 0;
+                    self.profiling_.start(kMipClockRootSeparationRound, false);
                     let root_separation_round_result =
                         self.root_separation_round(worker, &mut sepa, &mut ncuts, &mut status);
+                    self.profiling_.stop(kMipClockRootSeparationRound);
                     if root_separation_round_result {
-                        return;
+                        self.profiling_.stop(kMipClockRootSeparation);
+                        return self.clock_off();
                     }
 
                     if nseparounds >= 5
@@ -531,21 +560,36 @@ impl HighsMipSolver {
                         && compute_analytic_centre
                     {
                         if self.check_limits(0) {
-                            return;
+                            self.profiling_.stop(kMipClockRootSeparation);
+                            return self.clock_off();
                         }
+                        self.profiling_.start(
+                            kMipClockRootSeparationFinishAnalyticCentreComputation,
+                            false,
+                        );
                         self.finish_analytic_center_computation(tg);
+                        self.profiling_
+                            .stop(kMipClockRootSeparationFinishAnalyticCentreComputation);
 
+                        self.profiling_
+                            .start(kMipClockRootSeparationCentralRounding, false);
                         detach!(self.mipdata_.heuristics, |h| h
                             .central_rounding(self, worker));
+                        self.profiling_.stop(kMipClockRootSeparationCentralRounding);
                         detach!(self.mipdata_.heuristics, |h| h
                             .flush_statistics(self, worker));
 
                         if self.check_limits(0) {
-                            return;
+                            self.profiling_.stop(kMipClockRootSeparation);
+                            return self.clock_off();
                         }
+                        self.profiling_
+                            .start(kMipClockRootSeparationEvaluateRootLp, false);
                         status = self.evaluate_root_lp(worker);
+                        self.profiling_.stop(kMipClockRootSeparationEvaluateRootLp);
                         if status == HighsLpRelaxation_Status::kInfeasible {
-                            return;
+                            self.profiling_.stop(kMipClockRootSeparation);
+                            return self.clock_off();
                         }
                     }
 
@@ -642,10 +686,13 @@ impl HighsMipSolver {
                     }
                 }
 
+                self.profiling_.stop(kMipClockRootSeparation);
                 self.get_lp().set_iteration_limit(kHighsIInf);
+                self.profiling_.start(kMipClockEvaluateRootLp, false);
                 status = self.evaluate_root_lp(worker);
+                self.profiling_.stop(kMipClockEvaluateRootLp);
                 if status == HighsLpRelaxation_Status::kInfeasible {
-                    return;
+                    return self.clock_off();
                 }
 
                 self.mipdata_.rootlpsol = self
@@ -677,32 +724,42 @@ impl HighsMipSolver {
 
                 if !self.mipdata_.analytic_center_computed && compute_analytic_centre {
                     if self.check_limits(0) {
-                        return;
+                        return self.clock_off();
                     }
 
+                    self.profiling_
+                        .start(kMipClockFinishAnalyticCentreComputation, false);
                     self.finish_analytic_center_computation(tg);
+                    self.profiling_
+                        .stop(kMipClockFinishAnalyticCentreComputation);
 
+                    self.profiling_.start(kMipClockRootCentralRounding, false);
                     detach!(self.mipdata_.heuristics, |h| h
                         .central_rounding(self, worker));
+                    self.profiling_.stop(kMipClockRootCentralRounding);
                     detach!(self.mipdata_.heuristics, |h| h
                         .flush_statistics(self, worker));
 
                     // if there are new global bound changes we re-evaluate the LP and do one
                     // more separation round
                     if self.check_limits(0) {
-                        return;
+                        return self.clock_off();
                     }
                     let separate = !self.get_domain_2().get_changed_cols().is_empty();
+                    self.profiling_.start(kMipClockEvaluateRootLp, false);
                     status = self.evaluate_root_lp(worker);
+                    self.profiling_.stop(kMipClockEvaluateRootLp);
                     if status == HighsLpRelaxation_Status::kInfeasible {
-                        return;
+                        return self.clock_off();
                     }
                     if separate && HighsLpRelaxation::scaled_optimal(status) {
                         let mut ncuts: HighsInt = 0;
+                        self.profiling_.start(kMipClockRootSeparationRound0, false);
                         let root_separation_round_result =
                             self.root_separation_round(worker, &mut sepa, &mut ncuts, &mut status);
+                        self.profiling_.stop(kMipClockRootSeparationRound0);
                         if root_separation_round_result {
-                            return;
+                            return self.clock_off();
                         }
                         nseparounds += 1;
                         self.print_display_line(kSolutionSourceNone);
@@ -727,14 +784,19 @@ impl HighsMipSolver {
                     self.callback_get_cut_pool();
                 }
                 if self.check_limits(0) {
-                    return;
+                    return self.clock_off();
                 }
+                self.profiling_.stop(kMipClockEvaluateRootNode0);
+                self.profiling_.start(kMipClockEvaluateRootNode1, false);
 
                 // C++ `do { ... } while (false);` with `break`: a labelled block.
                 'do_while: {
                     if self.mipdata_.rootlpsol.is_empty() {
                         break 'do_while;
                     }
+                    // rusolve mip_prod_ls: local search guided by the root LP, before the
+                    // root sub-MIP heuristics
+                    crate::mip::prod_ls::prod_ls_if_new(self);
                     if (self.mipdata_.upper_limit != kHighsInf
                         || self.options_mip_.mip_heur_lp_quota)
                         && !self.more_heuristics_allowed()
@@ -743,29 +805,36 @@ impl HighsMipSolver {
                     }
 
                     if self.options_mip_.mip_heuristic_run_root_reduced_cost {
+                        self.profiling_
+                            .start(kMipClockRootHeuristicsReducedCost, false);
                         detach!(self.mipdata_.heuristics, |h| h
                             .root_reduced_cost(self, worker));
+                        self.profiling_.stop(kMipClockRootHeuristicsReducedCost);
                         detach!(self.mipdata_.heuristics, |h| h
                             .flush_statistics(self, worker));
                     }
 
                     if self.check_limits(0) {
-                        return;
+                        return self.clock_off();
                     }
 
                     // if there are new global bound changes we re-evaluate the LP and do one
                     // more separation round
                     let mut separate = !self.get_domain_2().get_changed_cols().is_empty();
+                    self.profiling_.start(kMipClockEvaluateRootLp, false);
                     status = self.evaluate_root_lp(worker);
+                    self.profiling_.stop(kMipClockEvaluateRootLp);
                     if status == HighsLpRelaxation_Status::kInfeasible {
-                        return;
+                        return self.clock_off();
                     }
                     if separate && HighsLpRelaxation::scaled_optimal(status) {
                         let mut ncuts: HighsInt = 0;
+                        self.profiling_.start(kMipClockRootSeparationRound1, false);
                         let root_separation_round_result =
                             self.root_separation_round(worker, &mut sepa, &mut ncuts, &mut status);
+                        self.profiling_.stop(kMipClockRootSeparationRound1);
                         if root_separation_round_result {
-                            return;
+                            return self.clock_off();
                         }
                         nseparounds += 1;
                         self.print_display_line(kSolutionSourceNone);
@@ -779,32 +848,38 @@ impl HighsMipSolver {
                     }
 
                     if self.check_limits(0) {
-                        return;
+                        return self.clock_off();
                     }
                     if self.options_mip_.mip_heuristic_run_rens {
                         let rootlpsol = self.mipdata_.rootlpsol.clone();
+                        self.profiling_.start(kMipClockRootHeuristicsRens, false);
                         detach!(self.mipdata_.heuristics, |h| h
                             .rens(self, worker, &rootlpsol));
+                        self.profiling_.stop(kMipClockRootHeuristicsRens);
                         detach!(self.mipdata_.heuristics, |h| h
                             .flush_statistics(self, worker));
                     }
 
                     if self.check_limits(0) {
-                        return;
+                        return self.clock_off();
                     }
                     // if there are new global bound changes we re-evaluate the LP and do one
                     // more separation round
                     separate = !self.get_domain_2().get_changed_cols().is_empty();
+                    self.profiling_.start(kMipClockEvaluateRootLp, false);
                     status = self.evaluate_root_lp(worker);
+                    self.profiling_.stop(kMipClockEvaluateRootLp);
                     if status == HighsLpRelaxation_Status::kInfeasible {
-                        return;
+                        return self.clock_off();
                     }
                     if separate && HighsLpRelaxation::scaled_optimal(status) {
                         let mut ncuts: HighsInt = 0;
+                        self.profiling_.start(kMipClockRootSeparationRound2, false);
                         let root_separation_round_result =
                             self.root_separation_round(worker, &mut sepa, &mut ncuts, &mut status);
+                        self.profiling_.stop(kMipClockRootSeparationRound2);
                         if root_separation_round_result {
-                            return;
+                            return self.clock_off();
                         }
                         nseparounds += 1;
 
@@ -824,43 +899,54 @@ impl HighsMipSolver {
                     }
 
                     if self.check_limits(0) {
-                        return;
+                        return self.clock_off();
                     }
+                    self.profiling_.start(kMipClockRootFeasibilityPump, false);
                     detach!(self.mipdata_.heuristics, |h| h
                         .feasibility_pump(self, worker));
+                    self.profiling_.stop(kMipClockRootFeasibilityPump);
                     detach!(self.mipdata_.heuristics, |h| h
                         .flush_statistics(self, worker));
 
                     if self.check_limits(0) {
-                        return;
+                        return self.clock_off();
                     }
+                    self.profiling_.start(kMipClockEvaluateRootLp, false);
                     status = self.evaluate_root_lp(worker);
+                    self.profiling_.stop(kMipClockEvaluateRootLp);
                     if status == HighsLpRelaxation_Status::kInfeasible {
-                        return;
+                        return self.clock_off();
                     }
                 }
+
+                self.profiling_.stop(kMipClockEvaluateRootNode1);
+                self.profiling_.start(kMipClockEvaluateRootNode2, false);
 
                 if self.mipdata_.lower_bound > self.mipdata_.upper_limit {
                     self.modelstatus_ = HighsModelStatus::kOptimal;
                     self.mipdata_.pruned_treeweight = HighsCDouble::from(1.0);
                     self.mipdata_.num_nodes += 1;
                     self.mipdata_.num_leaves += 1;
-                    return;
+                    return self.clock_off();
                 }
 
                 // if there are new global bound changes we re-evaluate the LP and do one
                 // more separation round
                 let separate = !self.get_domain_2().get_changed_cols().is_empty();
+                self.profiling_.start(kMipClockEvaluateRootLp, false);
                 status = self.evaluate_root_lp(worker);
+                self.profiling_.stop(kMipClockEvaluateRootLp);
                 if status == HighsLpRelaxation_Status::kInfeasible {
-                    return;
+                    return self.clock_off();
                 }
                 if separate && HighsLpRelaxation::scaled_optimal(status) {
                     let mut ncuts: HighsInt = 0;
+                    self.profiling_.start(kMipClockRootSeparationRound3, false);
                     let root_separation_round_result =
                         self.root_separation_round(worker, &mut sepa, &mut ncuts, &mut status);
+                    self.profiling_.stop(kMipClockRootSeparationRound3);
                     if root_separation_round_result {
-                        return;
+                        return self.clock_off();
                     }
                     nseparounds += 1;
                     self.print_display_line(kSolutionSourceNone);
@@ -890,7 +976,11 @@ impl HighsMipSolver {
                         && self.options_mip_.presolve != kHighsOffString
                     {
                         if !self.mipdata_.analytic_center_computed && compute_analytic_centre {
+                            self.profiling_
+                                .start(kMipClockFinishAnalyticCentreComputation, false);
                             self.finish_analytic_center_computation(tg);
+                            self.profiling_
+                                .stop(kMipClockFinishAnalyticCentreComputation);
                         }
                         let fixing_rate = self.percentage_inactive_integers();
                         let submip_weight = if self.submip { 1.0 } else { 0.0 };
@@ -913,15 +1003,18 @@ impl HighsMipSolver {
                                 max_sepa_rounds = cpp_min(max_sepa_rounds, nseparounds);
                             }
                             tg.task_wait();
+                            self.profiling_.start(kMipClockPerformRestart, false);
                             self.perform_restart();
+                            self.profiling_.stop(kMipClockPerformRestart);
                             if self.terminate() {
-                                return;
+                                return self.clock_off();
                             }
                             self.mipdata_.num_restarts_root += 1;
                             if self.modelstatus_ == HighsModelStatus::kNotset {
+                                self.clock_off();
                                 continue 'restart;
                             }
-                            return;
+                            return self.clock_off();
                         }
                     }
 
@@ -934,9 +1027,11 @@ impl HighsMipSolver {
                             }
                             self.finish_symmetry_detection(tg, &mut sym_data);
                         }
+                        self.profiling_.start(kMipClockEvaluateRootLp, false);
                         status = self.evaluate_root_lp(worker);
+                        self.profiling_.stop(kMipClockEvaluateRootLp);
                         if status == HighsLpRelaxation_Status::kInfeasible {
-                            return;
+                            return self.clock_off();
                         }
                     }
 
@@ -967,6 +1062,7 @@ impl HighsMipSolver {
                     }
                 }
                 // End of HighsMipSolverData::evaluateRootNode()
+                self.clock_off();
                 break 'restart;
             }
         })
@@ -1126,6 +1222,7 @@ impl HighsMipSolver {
         }
 
         if let Some(limit) = self.work_limit
+            && (!self.work_limit_needs_solution || self.solution_objective_ != kHighsInf)
             && crate::work::WorkSnapshot::now()
                 .since(&self.stats_.work_start)
                 .work()
@@ -1672,12 +1769,36 @@ impl HighsMipSolver {
     }
 }
 
-/// HiGHS: HighsMipSolverData.cpp::clockOff (lines 1967-1985)
-/// C++: `static void clockOff(HighsProfiling * profiling)`
-///
-/// The body starts `if (!profiling->mip_) return;`: profiling is a stub (mip_timer.rs), so
-/// `mip_` is false and this is a no-op.
-pub fn clock_off(_profiling: &mut HighsProfiling) {}
+impl HighsMipSolver {
+    /// HiGHS: HighsMipSolverData.cpp::clockOff (lines 1967-1985)
+    /// C++: `static void clockOff(HighsProfiling * profiling)`
+    ///
+    /// Stops the clocks EvaluateRootNode0/1/2 that are running. The port records the clocks
+    /// always, so it has no `if (!profiling->mip_) return;` and no `assert`. Port additions
+    /// (reporting only): a path of the port that leaves RootSeparation running has it stopped
+    /// here, and before the stop the names of the running clocks and of the clock started most
+    /// recently go to `stats_`, which says where the root was when it returned (for example on the
+    /// time limit).
+    pub fn clock_off(&mut self) {
+        let p = &self.profiling_;
+        self.stats_.clocks_running_at_root_exit = (0..kToMipClock)
+            .filter(|&clock| p.running(clock))
+            .map(HighsProfiling::label)
+            .collect();
+        self.stats_.last_clock_started =
+            (p.last_started >= 0).then(|| HighsProfiling::label(p.last_started));
+        for clock in [
+            kMipClockEvaluateRootNode0,
+            kMipClockEvaluateRootNode1,
+            kMipClockEvaluateRootNode2,
+            kMipClockRootSeparation,
+        ] {
+            if self.profiling_.running(clock) {
+                self.profiling_.stop(clock);
+            }
+        }
+    }
+}
 
 /// HiGHS: HighsMipSolverData.cpp::possInfRelDiff (lines 2843-2860)
 /// C++: `static double possInfRelDiff(const double v0, const double v1, const double den)`

@@ -745,6 +745,14 @@ impl HPresolve {
     /// (the loop runs inside one `with_mip_model!`). The `kStopped` return skips
     /// `profiling_->stop`, as in C++.
     pub fn run_probing(&mut self, postsolve_stack: &mut HighsPostsolveStack) -> HPresolveResult {
+        // rusolve mip_presolve_probing_off: a measurement switch, not a technique. The whole
+        // step is skipped: its preparation (clique extraction from the rows, bound tightening
+        // to the implied bounds) and the probing loop. The presolve loop then sees no size
+        // reduction and no early abort, so it does not come back here in this presolve call.
+        if self.options.mip_presolve_probing_off {
+            self.probing_early_abort = false;
+            return HPresolveResult::kOk;
+        }
         let _prof = super::presolve_prof::scope(super::presolve_prof::PROBING);
         self.mip_mut()
             .profiling_
@@ -1841,6 +1849,15 @@ mod x1b_clqp_e_tests {
     /// the clique-table presolve flag set to `flag_before`; runs runProbing and returns
     /// (result, presolve flag afterwards, cliques extracted).
     fn probe(flag: bool, flag_before: bool) -> (HPresolveResult, bool, bool) {
+        probe_with(flag, flag_before, false)
+    }
+
+    /// `probe` with the `mip_presolve_probing_off` switch set to `probing_off`.
+    fn probe_with(
+        flag: bool,
+        flag_before: bool,
+        probing_off: bool,
+    ) -> (HPresolveResult, bool, bool) {
         let mut lp = HighsLp::default();
         lp.num_col_ = 3;
         lp.num_row_ = 2;
@@ -1859,6 +1876,7 @@ mod x1b_clqp_e_tests {
         let mut options = HighsOptions::default();
         options.output_flag = false;
         options.mip_presolve_clique_table = flag;
+        options.mip_presolve_probing_off = probing_off;
         let mut cb = HighsCallback::default();
         let solution = HighsSolution::default();
         let mut ms = HighsMipSolver::new(&mut cb, &options, &lp, &solution, false, 0);
@@ -1903,5 +1921,19 @@ mod x1b_clqp_e_tests {
         assert!(after);
         assert!(extracted);
         assert!(!probe(false, false).1);
+    }
+
+    /// `mip_presolve_probing_off`: runProbing returns at once. No clique is extracted and the
+    /// clique-table presolve flag is left as it was, with or without `mip_presolve_clique_table`.
+    #[test]
+    fn presolve_probing_off_skips_the_step() {
+        for flag in [false, true] {
+            for before in [false, true] {
+                let (result, after, extracted) = probe_with(flag, before, true);
+                assert_eq!(result, HPresolveResult::kOk);
+                assert_eq!(after, before);
+                assert!(!extracted);
+            }
+        }
     }
 }

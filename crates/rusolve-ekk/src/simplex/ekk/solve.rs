@@ -531,6 +531,7 @@ impl HEkk {
         &mut self,
         only_from_known_basis: bool,
     ) -> HighsStatus {
+        let _split = crate::work::split_timer(crate::work::SPLIT_SETUP);
         // If only_from_known_basis is true, then there should be a simplex
         // basis to use
         if only_from_known_basis {

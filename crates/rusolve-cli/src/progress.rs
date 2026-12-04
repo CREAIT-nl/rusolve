@@ -85,6 +85,10 @@ fn solution_source(code: HighsInt) -> Option<(&'static str, &'static str)> {
         kSolutionSourceLocalMIP => ("M", "Local MIP"),
         kSolutionSourceShiftProp => ("Q", "Shift and propagate"),
         kSolutionSourceNodeRounding => ("D", "Node rounding"),
+        kSolutionSourceProdLs => ("W", "Product local search"),
+        kSolutionSourceRouteLs => ("V", "Routing local search"),
+        kSolutionSourceFcndLs => ("G", "Fixed-charge heuristic"),
+        kSolutionSourceCoverLs => ("K", "Covering heuristic"),
         _ => return None,
     })
 }

@@ -335,6 +335,10 @@ impl HEkk {
         if self.status_.has_fresh_invert {
             return 0;
         }
+        // Not in HiGHS, reporting only (work.rs split): count INVERTs whose exact input was
+        // inverted before; then time the INVERT.
+        self.split_invert_key();
+        let _split = crate::work::split_timer(crate::work::SPLIT_INV);
         // Clear any bad basis changes
         self.clear_bad_basis_change(BadBasisChangeReason::kAll);
         debug_assert!(self.lp_factor_row_compatible());
@@ -379,9 +383,40 @@ impl HEkk {
         rank_deficiency
     }
 
+    /// Not in HiGHS, reporting only (work.rs split, only while its flag is on): the key of the
+    /// INVERT about to run is the LP version, the dimensions, the pivot threshold and the ordered
+    /// basic set; counts a hit when the key was inverted since the last LP version change
+    /// (`hit_any`) or is the previous INVERT's key (`hit_prev`).
+    fn split_invert_key(&mut self) {
+        if !crate::work::split_on() {
+            return;
+        }
+        let _p = crate::work::split_timer(crate::work::SPLIT_PROBE);
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.split_lp_version_.hash(&mut h);
+        self.lp_.num_row_.hash(&mut h);
+        self.lp_.num_col_.hash(&mut h);
+        self.info_.factor_pivot_threshold.to_bits().hash(&mut h);
+        self.basis_.basic_index_.hash(&mut h);
+        let key = h.finish();
+        if self.split_keys_.contains(&key) {
+            crate::work::split_event(crate::work::SPLIT_EV_HIT_ANY);
+        }
+        if self.split_prev_key_ == Some(key) {
+            crate::work::split_event(crate::work::SPLIT_EV_HIT_PREV);
+        }
+        if self.split_keys_.len() > 65536 {
+            self.split_keys_.clear();
+        }
+        self.split_keys_.insert(key);
+        self.split_prev_key_ = Some(key);
+    }
+
     /// HiGHS: HEkk.cpp::HEkk::computeDualSteepestEdgeWeights (lines 2056-2077, 22 lines)
     /// C++ default arguments: initial = false
     pub fn compute_dual_steepest_edge_weights(&mut self, initial: bool) {
+        let _split = crate::work::split_timer(crate::work::SPLIT_DSE);
         if self.analysis_.analyse_simplex_time {
             self.analysis_.simplex_timer_start(SimplexIzDseWtClock, 0);
             self.analysis_.simplex_timer_start(DseIzClock, 0);
@@ -663,6 +698,7 @@ impl HEkk {
         if self.status_.has_ar_matrix {
             return;
         }
+        let _split = crate::work::split_timer(crate::work::SPLIT_AR);
         self.analysis_.simplex_timer_start(matrixSetupClock, 0);
         self.ar_matrix_
             .create_rowwise_partitioned(&self.lp_.a_matrix_, Some(&self.basis_.nonbasic_flag_));

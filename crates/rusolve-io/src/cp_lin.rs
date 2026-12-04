@@ -69,12 +69,25 @@ pub struct CpLinInput<'a> {
     pub col_names: &'a [String],
 }
 
+/// What a derived binary of the linearization stands for, so a point on the user's columns can be
+/// extended to the derived ones ([`complete_aux`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuxCol {
+    /// The disjunctive binary of a no-overlap pair: 1 when interval `before` (an index into
+    /// [`CpModel::intervals`]) ends no later than interval `after` starts, 0 for the other order.
+    NoOverlapOrder { before: usize, after: usize },
+    /// The time-indexed binary of a cumulative: 1 when `interval` starts at `tau`.
+    CumulativeStart { interval: usize, tau: i64 },
+}
+
 struct Lin<'a> {
     n: usize,
     lo: &'a [f64],
     up: &'a [f64],
     opt: CpLinOptions,
     ext: Extension,
+    /// Parallel to `ext.cols`: the meaning of each derived binary this module can complete.
+    aux: Vec<Option<AuxCol>>,
 }
 
 fn ceil_i(v: f64) -> i64 {
@@ -101,7 +114,14 @@ impl Lin<'_> {
         }
     }
 
+    fn bin_aux(&mut self, name: String, aux: AuxCol) -> usize {
+        let c = self.bin(name);
+        self.aux[c - self.n] = Some(aux);
+        c
+    }
+
     fn bin(&mut self, name: String) -> usize {
+        self.aux.push(None);
         self.ext.cols.push(NewCol {
             name,
             lower: 0.0,
@@ -179,6 +199,16 @@ pub fn linearize(
     inp: &CpLinInput<'_>,
     opt: CpLinOptions,
 ) -> Result<Extension, CpError> {
+    linearize_aux(cp, inp, opt).map(|(ext, _)| ext)
+}
+
+/// [`linearize`], and for each derived column (same order as `Extension::cols`) what it stands
+/// for when [`complete_aux`] can derive it from the user's columns (`None` otherwise).
+pub fn linearize_aux(
+    cp: &CpModel,
+    inp: &CpLinInput<'_>,
+    opt: CpLinOptions,
+) -> Result<(Extension, Vec<Option<AuxCol>>), CpError> {
     let bounds: Vec<VariableBound> = (0..inp.col_lower.len())
         .map(|j| VariableBound {
             lower: inp.col_lower[j],
@@ -193,6 +223,7 @@ pub fn linearize(
         up: inp.col_upper,
         opt,
         ext: Extension::default(),
+        aux: Vec::new(),
     };
     for it in &cp.intervals {
         l.interval(it)?;
@@ -212,7 +243,33 @@ pub fn linearize(
     for o in &cp.table {
         l.table(o)?;
     }
-    Ok(l.ext)
+    Ok((l.ext, l.aux))
+}
+
+/// Values of the derived columns for a point `x` on the user's columns: the order binary of a
+/// no-overlap pair is 1 when the first interval ends no later than the second starts, and the
+/// time-indexed binary of a cumulative is 1 at the interval's start time. A column of another
+/// kind (all-different, element, table) gets `None`, as does one whose interval columns are not
+/// integral. The caller checks the extended point against the rows; this only reads the meaning of
+/// each column.
+pub fn complete_aux(cp: &CpModel, aux: &[Option<AuxCol>], x: &[f64]) -> Vec<Option<f64>> {
+    let at = |j: usize| -> Option<i64> {
+        let v = *x.get(j)?;
+        ((v - v.round()).abs() < 1e-6).then(|| v.round() as i64)
+    };
+    aux.iter()
+        .map(|a| match *a {
+            Some(AuxCol::NoOverlapOrder { before, after }) => {
+                let end = at(cp.intervals[before].end)?;
+                let start = at(cp.intervals[after].start)?;
+                Some(f64::from(end <= start))
+            }
+            Some(AuxCol::CumulativeStart { interval, tau }) => {
+                Some(f64::from(at(cp.intervals[interval].start)? == tau))
+            }
+            None => None,
+        })
+        .collect()
 }
 
 impl Lin<'_> {
@@ -289,7 +346,13 @@ impl Lin<'_> {
                 }
                 let (b1, b2) = (self.big(&obj, m1)?, self.big(&obj, m2)?);
                 max_m = max_m.max(m1).max(m2);
-                let y = self.bin(format!("no_{name}_{}_{}", p.name, q.name));
+                let y = self.bin_aux(
+                    format!("no_{name}_{}_{}", p.name, q.name),
+                    AuxCol::NoOverlapOrder {
+                        before: i,
+                        after: j,
+                    },
+                );
                 pairs += 1;
                 let pres: Vec<usize> = [p.presence, q.presence].into_iter().flatten().collect();
                 let np = pres.len() as f64;
@@ -328,6 +391,7 @@ impl Lin<'_> {
     fn cumulative(&mut self, cp: &CpModel, o: &crate::cp::Cumulative) -> Result<(), CpError> {
         let obj = format!("cumulative '{}'", o.name);
         struct Act<'x> {
+            idx: usize,
             name: &'x str,
             start: usize,
             pres: Option<usize>,
@@ -374,6 +438,7 @@ impl Lin<'_> {
                 continue;
             }
             acts.push(Act {
+                idx: i,
                 name: &it.name,
                 start: it.start,
                 pres: it.presence,
@@ -406,7 +471,13 @@ impl Lin<'_> {
         for ac in &acts {
             let mut v = Vec::new();
             for tau in ac.a..=ac.b {
-                v.push(self.bin(format!("cum_{}_{}_{tau}", o.name, ac.name)));
+                v.push(self.bin_aux(
+                    format!("cum_{}_{}_{tau}", o.name, ac.name),
+                    AuxCol::CumulativeStart {
+                        interval: ac.idx,
+                        tau,
+                    },
+                ));
             }
             // sum x = presence (1 when always present)
             let mut t: Vec<(usize, f64)> = v.iter().map(|&c| (c, 1.0)).collect();

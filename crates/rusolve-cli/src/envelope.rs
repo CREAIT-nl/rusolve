@@ -412,8 +412,11 @@ pub(crate) fn options_of(options: &[(String, String)]) -> Map<String, Value> {
 /// (`rusolve_ekk::mip::mip_stats`); seconds are wall time and vary between runs, everything else
 /// is deterministic for threads = 1. Phase times: `presolve` from the start of the solve to the end
 /// of MIP presolve, `setup` the rest of the setup, `root.node_time_s` the root node (root LP, root
-/// separation, root heuristics), `search.time_s` everything after it. The port's separate clocks
-/// for the root LP and for heuristics are stubs, so neither has its own time.
+/// separation, root heuristics), `search.time_s` everything after it. `clocks` holds the HiGHS
+/// profiling clocks (`MipTimer.h` names) that ran at least once, as `{time_s, calls}`; the port
+/// records them always, and a clock may run inside another (the root clocks nest in
+/// `Evaluate root node`). `clocks_running_at_root_exit` and `last_clock_started` say where the root
+/// was when it returned; `lp_iterations.by_source` has the LP wall time per source.
 fn phases_of(m: &MipStats) -> Value {
     use serde_json::json;
     let reductions: Map<String, Value> = m
@@ -433,9 +436,15 @@ fn phases_of(m: &MipStats) -> Value {
         .iter()
         .map(|h| json!({"source": h.source, "improving_incumbents": h.improving}))
         .collect();
-    json!({
+    let clocks: Map<String, Value> = m
+        .clocks
+        .iter()
+        .map(|(name, time_s, calls)| (name.clone(), json!({"time_s": time_s, "calls": calls})))
+        .collect();
+    let mut out = json!({
         "presolve": {
             "time_s": m.presolve_s,
+            "probing_time_s": m.probing_presolve_s,
             "status": m.presolve_status,
             "restarts": m.num_restarts,
             "rows_before": m.rows_before,
@@ -451,7 +460,11 @@ fn phases_of(m: &MipStats) -> Value {
             "lp_iterations": m.root_lp_iterations,
             "lp_objective": finite(m.root_lp_objective),
             "node_time_s": m.root_node_s,
+            "start_s": m.root_start_s,
         },
+        "clocks": clocks,
+        "clocks_running_at_root_exit": m.clocks_running_at_root_exit,
+        "last_clock_started": m.last_clock_started,
         "cuts": {
             "rounds": m.sepa_rounds,
             "pool_cuts": m.cutpool_cuts,
@@ -471,7 +484,11 @@ fn phases_of(m: &MipStats) -> Value {
                 .map(|(i, k)| {
                     (
                         (*k).to_string(),
-                        json!({"iterations": m.lp_iters_by_source[i], "solves": m.lp_solves_by_source[i]}),
+                        json!({
+                            "iterations": m.lp_iters_by_source[i],
+                            "solves": m.lp_solves_by_source[i],
+                            "time_s": m.lp_ns_by_source[i] as f64 * 1e-9,
+                        }),
                     )
                 })
                 .collect::<Map<String, Value>>(),
@@ -494,7 +511,23 @@ fn phases_of(m: &MipStats) -> Value {
         })),
         "primal_dual_integral": finite(m.primal_dual_integral),
         "total_time_s": m.total_s,
-    })
+    });
+    // rusolve lever mip_relax_fix: only when the start heuristic ran (highs_relax_fix.rs)
+    if let Some(r) = &m.relax_fix {
+        out["relax_fix"] = json!({
+            "periods": r.periods,
+            "windows": r.windows,
+            "sub_solves": r.sub_solves,
+            "construction_objective": finite(r.construction_objective),
+            "objective": finite(r.objective),
+            "time_s": r.time_s,
+            "work": r.work,
+            "clock_bound": r.clock_bound,
+            "installed": r.installed,
+            "status": r.status,
+        });
+    }
+    out
 }
 
 /// Builds the `rusolve.result/1` envelope of a finished solve.

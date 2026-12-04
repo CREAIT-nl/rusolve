@@ -1463,6 +1463,15 @@ pub static OPTION_RECORDS: &[OptionRecord] = &[
         tunable: true,
     },
     OptionRecord {
+        name: "presolve_cdouble_renorm",
+        description: "Ported behind this default-off lever: HiGHS #3687, HighsCDouble division renormalises its operands (every division of the solve) and the strengthenInequalities time check runs every 100 rows",
+        advanced: true,
+        kind: RecordKind::Bool { default: false },
+        source: "HiGHS (post-1.16.0 PR backport)",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
         name: "presolve_dep_eq_fixed_budget",
         description: "Default-off lever. The dependent-equations search of presolve gets its fixed 100 s cap instead of 1 % of time_limit, so presolve does not change with the time limit",
         advanced: true,
@@ -1623,6 +1632,306 @@ pub static OPTION_RECORDS: &[OptionRecord] = &[
         tunable: true,
     },
     OptionRecord {
+        name: "mip_prod_ls",
+        description: "Default-off lever. Local search over the binaries of a model whose other columns are linearised products of binaries (x <= y_a, x <= y_b); runs around the root and on new incumbents",
+        advanced: true,
+        kind: RecordKind::Bool { default: false },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_assign_ls",
+        description: "Default-on lever. Local search for models with assignment structure (items choosing one option, capacity rows, bin binaries); acts only on models passing its gate; reuses mip_prod_ls",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_assign_ls_construct",
+        description: "Assignment local search builds a start point by regret greedy when there is no incumbent; reruns once a root LP solution exists (with mip_prod_ls or mip_assign_ls)",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_assign_ls_penalty",
+        description: "Assignment local search makes capacity rows soft with adaptive penalty weights; only feasible points go to the MIP (with mip_prod_ls or mip_assign_ls)",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_assign_ls_eject",
+        description: "Assignment local search tries ejection chains for shifts blocked by a capacity row (with mip_prod_ls or mip_assign_ls)",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_assign_ls_empty",
+        description: "Default-off lever. Assignment local search perturbs by emptying the least-filled open bin or facility (with mip_prod_ls or mip_assign_ls)",
+        advanced: true,
+        kind: RecordKind::Bool { default: false },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_assign_ls_ruin",
+        description: "Assignment local search perturbs by ruining a block of related items and recreating it by regret insertion (with mip_prod_ls or mip_assign_ls)",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_route_ls",
+        description: "Default-on lever. Routing heuristic for VRP and TSP models (degree rows, MTZ-type load, position or time rows): savings start, then SISR, once before the root; declined models are untouched",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "Clarke and Wright 1964; Christiaens and Vanden Berghe, Transportation Science 54 (2020)",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_route_ls_work",
+        description: "Work budget of mip_route_ls in inner-loop steps (insertion positions and route propagation steps); it also stops at half the remaining time",
+        advanced: true,
+        kind: RecordKind::Double {
+            lower: 0.0,
+            default: 3e8,
+            upper: 1e12,
+        },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_route_ls_inter",
+        description: "Default-on lever. With mip_route_ls: inter-route local search (relocate, swap, 2-opt*, SWAP*) on granular neighbourhoods, on every new best routing solution",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "Vidal, Computers & Operations Research 140 (2022); Toth and Vigo, INFORMS J. Computing 15 (2003)",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_route_ls_rerun",
+        description: "Default-off lever. With mip_route_ls: rerun the routing search from new MIP incumbents found after the first run",
+        advanced: true,
+        kind: RecordKind::Bool { default: false },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_class_heur_first",
+        description: "Default-on lever. Run the class heuristics (routing, fixed-charge, covering; each if its own lever is on) before feasibility jump, right after the trivial heuristics",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_class_heur_skip_fj",
+        description: "Default-off lever. With mip_class_heur_first: skip feasibility jump when a class heuristic improved the incumbent",
+        advanced: true,
+        kind: RecordKind::Bool { default: false },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_route_ls_orig",
+        description: "Default-on lever. With mip_route_ls: when presolve hides the routing form, read the original model and map its solutions through presolve",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "rusolve; HiGHS 1.16.0 (the mapping of a user solution through presolve, HighsMipSolverData::queryExternalSolution)",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_fcnd_ls",
+        description: "Default-on lever. Fixed-charge heuristic (network design, facility location): dynamic slope scaling on the flow LP with the binaries fixed, once before the root",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "Kim and Pardalos, Operations Research Letters 24 (1999)",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_fcnd_ls_work",
+        description: "Work budget of mip_fcnd_ls in simplex iterations of its flow LPs, cut on large models by a cap from the time limit and the model size; it also stops at 30% of the remaining time",
+        advanced: true,
+        kind: RecordKind::Double {
+            lower: 0.0,
+            default: 1e6,
+            upper: 1e12,
+        },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_fcnd_ls_memory",
+        description: "Default-off lever. With mip_fcnd_ls: slope scaling with Lagrangean perturbation and long-term memory after the plain slope scaling",
+        advanced: true,
+        kind: RecordKind::Bool { default: false },
+        source: "Crainic, Gendron and Hernu, Journal of Heuristics 10 (2004)",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_fcnd_ls_capscale",
+        description: "Default-off lever. With mip_fcnd_ls: capacity scaling of the design capacities on the flow LP",
+        advanced: true,
+        kind: RecordKind::Bool { default: false },
+        source: "Katayama, Chen and Kubo, J. Computational and Applied Mathematics 232 (2009)",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_fcnd_ls_polish",
+        description: "Default-off lever. With mip_fcnd_ls: a restricted MIP over the designs open in the best patterns found",
+        advanced: true,
+        kind: RecordKind::Bool { default: false },
+        source: "Gendron, Hanafi and Todosijevic, European J. Operational Research 268 (2018)",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_fcnd_ls_relbudget",
+        description: "Default-off lever. With mip_fcnd_ls: also stop the slope scaling once it has spent 30 times the work of its first flow LP, so the stop scales with the model; the absolute work cap stays",
+        advanced: true,
+        kind: RecordKind::Bool { default: false },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_fcnd_ls_skip_nh",
+        description: "Default-off lever. With mip_fcnd_ls: do not run mip_netdesign_heur on a model mip_fcnd_ls admitted and found a point for",
+        advanced: true,
+        kind: RecordKind::Bool { default: false },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_fcnd_ls_cold",
+        description: "Default-on lever. With mip_fcnd_ls: solve every flow LP from scratch with the dual simplex, not warm from the last basis, so the work budget reaches more slope-scaling LPs",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_cover_ls",
+        description: "Default-on lever. Set covering and set partitioning heuristic (binary columns, 0/1 cover, partition and packing rows): greedy with redundant-column removal, once before the root",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "Chvatal, Mathematics of Operations Research 4 (1979)",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_cover_ls_work",
+        description: "Work budget of mip_cover_ls in elementary operations (matrix entries read or updated); it also stops at 30% of the remaining time",
+        advanced: true,
+        kind: RecordKind::Double {
+            lower: 0.0,
+            default: 5e8,
+            upper: 1e13,
+        },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_cover_ls_lagr",
+        description: "Default-on lever. With mip_cover_ls: Lagrangian heuristic (core problem, subgradient optimisation, Lagrangian-cost greedy, column fixing, refinement)",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "Caprara, Fischetti and Toth, Operations Research 47 (1999)",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_cover_ls_wls",
+        description: "Default-off lever. With mip_cover_ls: weighting local search (penalty weights on violated rows, flip moves on a neighbour list)",
+        advanced: true,
+        kind: RecordKind::Bool { default: false },
+        source: "Yagiura, Kishida and Ibaraki, European J. Operational Research 172 (2006); Umetani, European J. Operational Research 263 (2017)",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_cover_ls_kernel",
+        description: "Default-on lever. With mip_cover_ls: kernel search (kernel from the LP relaxation, buckets, restricted sub-MIPs with a cutoff)",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "Angelelli, Mansini and Speranza, Computers & Operations Research 37 (2010)",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_cover_ls_stall",
+        description: "Default-on lever. With mip_cover_ls: each method gets its own share of the work and stops on a stall rule, so kernel search runs too",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "Yagiura, Kishida and Ibaraki, European J. Operational Research 172 (2006); Caprara, Fischetti and Toth, Operations Research 47 (1999); rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_cover_ls_kernel_pay",
+        description: "Default-on lever. With mip_cover_ls_kernel: run its sub-MIPs only with no incumbent or one above twice the lower bound (Lagrangian before the LP, then LP; checked again after each round)",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "Caprara, Fischetti and Toth, Operations Research 47 (1999) (bound stop); rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_cover_ls_sub_probing_off",
+        description: "Default-on lever. With mip_cover_ls_kernel: its restricted sub-MIPs skip presolve probing, which on dense partition rows can cost more than their time share",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "SCIP 9 (Apache-2.0) paramset.c paramsetSetPresolvingFast, as set by its sub-MIP heuristics (heur_rins.c); rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_cover_ls_negcost",
+        description: "Default-on lever. With mip_cover_ls: fix a negative-cost free column that only cover rows hold at one instead of declining the model",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_cover_ls_pre",
+        description: "Default-on lever. With mip_cover_ls: run its greedy (and lagr, if on) on the original model before presolve, under its work budget, and give the point to the solver as a start",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "Chvatal, Math. Oper. Res. 4 (1979); Caprara, Fischetti and Toth, Operations Research 47 (1999); rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
         name: "mip_shift_and_propagate",
         description: "Default-off lever. Pre-root Shift-and-Propagate primal heuristic, only without an incumbent",
         advanced: true,
@@ -1767,6 +2076,15 @@ pub static OPTION_RECORDS: &[OptionRecord] = &[
         tunable: true,
     },
     OptionRecord {
+        name: "mip_presolve_probing_off",
+        description: "Measurement switch, a default-off lever. MIP presolve skips its probing step: no clique extraction from rows, no probing on binaries, in the main MIP, its restarts and sub-MIPs",
+        advanced: true,
+        kind: RecordKind::Bool { default: false },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: false,
+    },
+    OptionRecord {
         name: "mip_presolve_domcol_full",
         description: "Default-off lever. Dominated-column presolve never switches off its predictive bound analysis (HiGHS stops it after a check budget)",
         advanced: true,
@@ -1869,6 +2187,15 @@ pub static OPTION_RECORDS: &[OptionRecord] = &[
         tunable: true,
     },
     OptionRecord {
+        name: "mip_modk_sepa_off",
+        description: "Measurement switch, a default-off lever. The mod-k separator is left out of the separator list, in the main MIP and its sub-MIPs; the other separators are unchanged",
+        advanced: true,
+        kind: RecordKind::Bool { default: false },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: false,
+    },
+    OptionRecord {
         name: "mip_lp_skip_refactor_check",
         description: "MIP and sub-MIP LP relaxations skip the factor accuracy test on a simplex rebuild (rebuild_refactor_solution_error_tolerance = 0); default-off lever",
         advanced: true,
@@ -1959,6 +2286,28 @@ pub static OPTION_RECORDS: &[OptionRecord] = &[
         advanced: true,
         kind: RecordKind::Str { default: "highs" },
         source: "Google OR-Tools CP-SAT 9.15 (Apache-2.0), github.com/google/or-tools",
+        affects: Affects::Search,
+        tunable: false,
+    },
+    OptionRecord {
+        name: "mip_cp_sched_start",
+        description: "CP scheduling models on the MIP linearization: build a schedule with a list-scheduling and tabu heuristic and install it as the MIP start (see docs/design/cp-model.md); default-on lever",
+        advanced: true,
+        kind: RecordKind::Bool { default: true },
+        source: "Kolisch, EJOR 90 (1996); Drexl, Management Science 37 (1991); Valls, Ballestin and Quintanilla, EJOR 165 (2005); Nowicki and Smutnicki, Management Science 42 (1996)",
+        affects: Affects::Search,
+        tunable: false,
+    },
+    OptionRecord {
+        name: "mip_cp_sched_start_time",
+        description: "Seconds the mip_cp_sched_start heuristic may run, never more than a tenth of time_limit; docs/design/cp-model.md",
+        advanced: true,
+        kind: RecordKind::Double {
+            lower: 0.0,
+            default: 1.0,
+            upper: 3600.0,
+        },
+        source: "rusolve",
         affects: Affects::Search,
         tunable: false,
     },
@@ -2170,6 +2519,58 @@ pub static OPTION_RECORDS: &[OptionRecord] = &[
         tunable: true,
     },
     OptionRecord {
+        name: "mip_submip_nested_lns",
+        description: "Which sub-MIP heuristics (RINS, RENS, root reduced cost) a sub-MIP may start: 0 = all (HiGHS), 1 = only at its root, 2 = none (SCIP SCIPsetSubscipsOff); default-off lever",
+        advanced: true,
+        kind: RecordKind::Int {
+            lower: 0,
+            default: 0,
+            upper: 2,
+        },
+        source: "SCIP 11.0.0",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_submip_heuristic_effort",
+        description: "Heuristic effort of a sub-MIP started by RINS, RENS or root reduced-cost fixing; HiGHS hard-codes 0.8, SCIP sets the heuristics of a sub-SCIP to fast; default-off lever at 0.8",
+        advanced: true,
+        kind: RecordKind::Double {
+            lower: 0.0,
+            default: 0.8,
+            upper: 1.0,
+        },
+        source: "SCIP 11.0.0",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_degenerate_duals_quota",
+        description: "Default-off. Caps degenerate-dual BTRANs per LP relaxation at this many per simplex iteration plus one per row. 0 = no cap (HiGHS)",
+        advanced: true,
+        kind: RecordKind::Double {
+            lower: 0.0,
+            default: 0.0,
+            upper: f64::INFINITY,
+        },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_lns_node_quot",
+        description: "Node budget of tree RINS/RENS sub-MIPs as this share of the tree nodes, as SCIP heur_rins.c nodesquot; skipped below 50, at most 5000; 0 = off (HiGHS); default-off lever",
+        advanced: true,
+        kind: RecordKind::Double {
+            lower: 0.0,
+            default: 0.0,
+            upper: 10.0,
+        },
+        source: "SCIP 11.0.0",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
         name: "mip_node_bigm_min_ratio",
         description: "With mip_node_bigm, smallest coefficient reduction d relative to |c_z| worth applying",
         advanced: true,
@@ -2231,6 +2632,80 @@ pub static OPTION_RECORDS: &[OptionRecord] = &[
         tunable: true,
     },
     OptionRecord {
+        name: "mip_relax_fix",
+        description: "Relax-and-fix start for MIPs with a time axis; a column's period is a numeric token of its name (docs/design/relax-fix.md); default-off lever",
+        advanced: true,
+        kind: RecordKind::Bool { default: false },
+        source: "Pochet and Wolsey 2006; Helber and Sahling 2010",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_relax_fix_index",
+        description: "With mip_relax_fix, which numeric token of a column name, counted from the end, is its period; 1 = the last; lever",
+        advanced: true,
+        kind: RecordKind::Int {
+            lower: 1,
+            default: 1,
+            upper: 16,
+        },
+        source: "Pochet and Wolsey 2006; Helber and Sahling 2010",
+        affects: Affects::Search,
+        tunable: false,
+    },
+    OptionRecord {
+        name: "mip_relax_fix_window",
+        description: "With mip_relax_fix, periods per window; 0 = automatic; lever",
+        advanced: true,
+        kind: RecordKind::Int {
+            lower: 0,
+            default: 0,
+            upper: 1000000,
+        },
+        source: "Pochet and Wolsey 2006; Helber and Sahling 2010",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_relax_fix_overlap",
+        description: "With mip_relax_fix, periods that consecutive windows share; lever",
+        advanced: true,
+        kind: RecordKind::Int {
+            lower: 0,
+            default: 0,
+            upper: 1000000,
+        },
+        source: "Pochet and Wolsey 2006; Helber and Sahling 2010",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_relax_fix_time_frac",
+        description: "With mip_relax_fix, the share of time_limit the heuristic may use; lever",
+        advanced: true,
+        kind: RecordKind::Double {
+            lower: 0.0,
+            default: 0.25,
+            upper: 1.0,
+        },
+        source: "Pochet and Wolsey 2006; Helber and Sahling 2010",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_relax_fix_future",
+        description: "With mip_relax_fix, 1 = the columns of future windows and every row that touches one are dropped from each sub-problem, 0 = kept relaxed; lever",
+        advanced: true,
+        kind: RecordKind::Int {
+            lower: 0,
+            default: 0,
+            upper: 1,
+        },
+        source: "Pochet and Wolsey 2006; Helber and Sahling 2010",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
         name: "mip_node_sepa_pool_only",
         description: "At tree nodes that mip_node_sepa_maxbounddist or mip_node_sepa_freq exclude, still add violated cut-pool cuts (no separators run); default-off lever",
         advanced: true,
@@ -2249,6 +2724,58 @@ pub static OPTION_RECORDS: &[OptionRecord] = &[
             upper: 1000000,
         },
         source: "SCIP 11.0.0",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_node_sepa_stall_rounds",
+        description: "Stop cut separation at a tree node after this many consecutive rounds without objective or integrality progress, as SCIP's separating/maxstallrounds; 0 = off (HiGHS)",
+        advanced: true,
+        kind: RecordKind::Int {
+            lower: 0,
+            default: 0,
+            upper: 1000000,
+        },
+        source: "SCIP 11.0.0",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_node_sepa_stall_gap",
+        description: "With mip_node_sepa_stall_rounds, a round makes objective progress only if it closes more than this share of the node's gap (cutoff - LP objective); 0 = SCIP's relative objective change of 1e-4",
+        advanced: true,
+        kind: RecordKind::Double {
+            lower: 0.0,
+            default: 0.0,
+            upper: 1.0,
+        },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_node_sepa_cap_depth",
+        description: "mip_node_sepa_max_rounds applies only at tree nodes of at least this depth; 0 = at every node",
+        advanced: true,
+        kind: RecordKind::Int {
+            lower: 0,
+            default: 0,
+            upper: 1000000,
+        },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: true,
+    },
+    OptionRecord {
+        name: "mip_node_sepa_cap_bounddist",
+        description: "mip_node_sepa_max_rounds applies only at tree nodes whose bound distance (as in mip_node_sepa_maxbounddist) is at least this; 0 = at every node",
+        advanced: true,
+        kind: RecordKind::Double {
+            lower: 0.0,
+            default: 0.0,
+            upper: 1.0,
+        },
+        source: "rusolve",
         affects: Affects::Search,
         tunable: true,
     },
@@ -2282,6 +2809,33 @@ pub static OPTION_RECORDS: &[OptionRecord] = &[
         source: "rusolve",
         affects: Affects::Search,
         tunable: true,
+    },
+    OptionRecord {
+        name: "mip_branch_oracle_file",
+        description: "Research harness: file of recorded branching decisions (paths in original columns) to replay, or column priorities; empty = off",
+        advanced: true,
+        kind: RecordKind::Str { default: "" },
+        source: "rusolve",
+        affects: Affects::Search,
+        tunable: false,
+    },
+    OptionRecord {
+        name: "mip_branch_oracle_log",
+        description: "With mip_branch_oracle_file set: append one line per main-search branching (path found, outcome, chosen column) to this file",
+        advanced: true,
+        kind: RecordKind::Str { default: "" },
+        source: "rusolve",
+        affects: Affects::Output,
+        tunable: false,
+    },
+    OptionRecord {
+        name: "mip_node_trace_file",
+        description: "Research harness: write one line per main-search node (fate, LP bound and iterations, component times, branching scores) to this file; empty = off",
+        advanced: true,
+        kind: RecordKind::Str { default: "" },
+        source: "rusolve",
+        affects: Affects::Output,
+        tunable: false,
     },
     OptionRecord {
         name: "mip_debug_solution_file",
@@ -3902,6 +4456,7 @@ option_field_accessors! {
     "lp_ipx_no_drop" => lp_ipx_no_drop : OptionValue::Bool;
     "lp_ipx_soft_drop" => lp_ipx_soft_drop : OptionValue::Bool;
     "presolve_dep_eq_fixed_budget" => presolve_dep_eq_fixed_budget : OptionValue::Bool;
+    "presolve_cdouble_renorm" => presolve_cdouble_renorm : OptionValue::Bool;
     "lp_dualize_auto" => lp_dualize_auto : OptionValue::Bool;
     "ipm_hipo_fast_blas" => ipm_hipo_fast_blas : OptionValue::Bool;
     "ipm_hipo_cache_perm" => ipm_hipo_cache_perm : OptionValue::Bool;
@@ -3926,6 +4481,38 @@ option_field_accessors! {
     "mip_orbitope_root_fix" => mip_orbitope_root_fix : OptionValue::Bool;
     "mip_orbitope_full_fix" => mip_orbitope_full_fix : OptionValue::Bool;
     "mip_shift_and_propagate" => mip_shift_and_propagate : OptionValue::Bool;
+    "mip_prod_ls" => mip_prod_ls : OptionValue::Bool;
+    "mip_assign_ls" => mip_assign_ls : OptionValue::Bool;
+    "mip_assign_ls_construct" => mip_assign_ls_construct : OptionValue::Bool;
+    "mip_assign_ls_penalty" => mip_assign_ls_penalty : OptionValue::Bool;
+    "mip_assign_ls_eject" => mip_assign_ls_eject : OptionValue::Bool;
+    "mip_assign_ls_empty" => mip_assign_ls_empty : OptionValue::Bool;
+    "mip_assign_ls_ruin" => mip_assign_ls_ruin : OptionValue::Bool;
+    "mip_route_ls" => mip_route_ls : OptionValue::Bool;
+    "mip_route_ls_work" => mip_route_ls_work : OptionValue::Double;
+    "mip_route_ls_inter" => mip_route_ls_inter : OptionValue::Bool;
+    "mip_route_ls_rerun" => mip_route_ls_rerun : OptionValue::Bool;
+    "mip_class_heur_first" => mip_class_heur_first : OptionValue::Bool;
+    "mip_class_heur_skip_fj" => mip_class_heur_skip_fj : OptionValue::Bool;
+    "mip_route_ls_orig" => mip_route_ls_orig : OptionValue::Bool;
+    "mip_fcnd_ls" => mip_fcnd_ls : OptionValue::Bool;
+    "mip_fcnd_ls_work" => mip_fcnd_ls_work : OptionValue::Double;
+    "mip_fcnd_ls_memory" => mip_fcnd_ls_memory : OptionValue::Bool;
+    "mip_fcnd_ls_capscale" => mip_fcnd_ls_capscale : OptionValue::Bool;
+    "mip_fcnd_ls_polish" => mip_fcnd_ls_polish : OptionValue::Bool;
+    "mip_fcnd_ls_relbudget" => mip_fcnd_ls_relbudget : OptionValue::Bool;
+    "mip_fcnd_ls_skip_nh" => mip_fcnd_ls_skip_nh : OptionValue::Bool;
+    "mip_fcnd_ls_cold" => mip_fcnd_ls_cold : OptionValue::Bool;
+    "mip_cover_ls" => mip_cover_ls : OptionValue::Bool;
+    "mip_cover_ls_work" => mip_cover_ls_work : OptionValue::Double;
+    "mip_cover_ls_lagr" => mip_cover_ls_lagr : OptionValue::Bool;
+    "mip_cover_ls_wls" => mip_cover_ls_wls : OptionValue::Bool;
+    "mip_cover_ls_kernel" => mip_cover_ls_kernel : OptionValue::Bool;
+    "mip_cover_ls_stall" => mip_cover_ls_stall : OptionValue::Bool;
+    "mip_cover_ls_kernel_pay" => mip_cover_ls_kernel_pay : OptionValue::Bool;
+    "mip_cover_ls_sub_probing_off" => mip_cover_ls_sub_probing_off : OptionValue::Bool;
+    "mip_cover_ls_negcost" => mip_cover_ls_negcost : OptionValue::Bool;
+    "mip_cover_ls_pre" => mip_cover_ls_pre : OptionValue::Bool;
     "mip_cdcl_dive" => mip_cdcl_dive : OptionValue::Bool;
     "mip_root_bound_stall" => mip_root_bound_stall : OptionValue::Bool;
     "mip_cdcl_uip" => mip_cdcl_uip : OptionValue::Bool;
@@ -3938,6 +4525,7 @@ option_field_accessors! {
     "mip_first_inc_root" => mip_first_inc_root : OptionValue::Bool;
     "mip_lattice_kernel" => mip_lattice_kernel : OptionValue::Bool;
     "mip_presolve_probing_cap" => mip_presolve_probing_cap : OptionValue::Bool;
+    "mip_presolve_probing_off" => mip_presolve_probing_off : OptionValue::Bool;
     "mip_presolve_domcol_full" => mip_presolve_domcol_full : OptionValue::Bool;
     "mip_redcost_proof_uncapped" => mip_redcost_proof_uncapped : OptionValue::Bool;
     "mip_root_stall_scip" => mip_root_stall_scip : OptionValue::Bool;
@@ -3951,6 +4539,7 @@ option_field_accessors! {
     "mip_cut_selection_hybrid" => mip_cut_selection_hybrid : OptionValue::Bool;
     "mip_knapsack_cover_sepa" => mip_knapsack_cover_sepa : OptionValue::Bool;
     "mip_dff_separator" => mip_dff_separator : OptionValue::Bool;
+    "mip_modk_sepa_off" => mip_modk_sepa_off : OptionValue::Bool;
     "mip_lp_skip_refactor_check" => mip_lp_skip_refactor_check : OptionValue::Bool;
     "mip_lp_keep_dse_weights" => mip_lp_keep_dse_weights : OptionValue::Int;
     "miqp_oa" => miqp_oa : OptionValue::Bool;
@@ -3961,6 +4550,8 @@ option_field_accessors! {
     "misocp_oa_no_polish" => misocp_oa_no_polish : OptionValue::Bool;
     "misocp_oa_lazy_only" => misocp_oa_lazy_only : OptionValue::Bool;
     "mip_engine" => mip_engine : OptionValue::Str;
+    "mip_cp_sched_start" => mip_cp_sched_start : OptionValue::Bool;
+    "mip_cp_sched_start_time" => mip_cp_sched_start_time : OptionValue::Double;
     "mip_tableau_loosen" => mip_tableau_loosen : OptionValue::Bool;
     "mip_tableau_loosen_auto" => mip_tableau_loosen_auto : OptionValue::Bool;
     "mip_ti_precedence_sepa" => mip_ti_precedence_sepa : OptionValue::Bool;
@@ -3982,15 +4573,32 @@ option_field_accessors! {
     "mip_node_bigm_rows" => mip_node_bigm_rows : OptionValue::Bool;
     "mip_node_bigm_min_ratio" => mip_node_bigm_min_ratio : OptionValue::Double;
     "mip_rens_min_fixing_rate" => mip_rens_min_fixing_rate : OptionValue::Double;
+    "mip_submip_nested_lns" => mip_submip_nested_lns : OptionValue::Int;
+    "mip_submip_heuristic_effort" => mip_submip_heuristic_effort : OptionValue::Double;
+    "mip_degenerate_duals_quota" => mip_degenerate_duals_quota : OptionValue::Double;
+    "mip_lns_node_quot" => mip_lns_node_quot : OptionValue::Double;
     "mip_node_bigm_active" => mip_node_bigm_active : OptionValue::Double;
     "mip_node_sepa_maxbounddist" => mip_node_sepa_maxbounddist : OptionValue::Double;
     "mip_node_sepa_freq" => mip_node_sepa_freq : OptionValue::Int;
     "mip_node_sepa_pool_only" => mip_node_sepa_pool_only : OptionValue::Bool;
     "mip_node_sepa_max_rounds" => mip_node_sepa_max_rounds : OptionValue::Int;
+    "mip_node_sepa_stall_rounds" => mip_node_sepa_stall_rounds : OptionValue::Int;
+    "mip_node_sepa_stall_gap" => mip_node_sepa_stall_gap : OptionValue::Double;
+    "mip_node_sepa_cap_depth" => mip_node_sepa_cap_depth : OptionValue::Int;
+    "mip_node_sepa_cap_bounddist" => mip_node_sepa_cap_bounddist : OptionValue::Double;
     "mip_node_install_basis" => mip_node_install_basis : OptionValue::Bool;
     "mip_node_rounding" => mip_node_rounding : OptionValue::Int;
     "mip_node_rounding_polish" => mip_node_rounding_polish : OptionValue::Bool;
+    "mip_relax_fix" => mip_relax_fix : OptionValue::Bool;
+    "mip_relax_fix_index" => mip_relax_fix_index : OptionValue::Int;
+    "mip_relax_fix_window" => mip_relax_fix_window : OptionValue::Int;
+    "mip_relax_fix_overlap" => mip_relax_fix_overlap : OptionValue::Int;
+    "mip_relax_fix_time_frac" => mip_relax_fix_time_frac : OptionValue::Double;
+    "mip_relax_fix_future" => mip_relax_fix_future : OptionValue::Int;
     "mip_debug_solution_file" => mip_debug_solution_file : OptionValue::Str;
+    "mip_branch_oracle_file" => mip_branch_oracle_file : OptionValue::Str;
+    "mip_branch_oracle_log" => mip_branch_oracle_log : OptionValue::Str;
+    "mip_node_trace_file" => mip_node_trace_file : OptionValue::Str;
     "mip_detect_symmetry" => mip_detect_symmetry : OptionValue::Bool;
     "mip_feasibility_tolerance" => mip_feasibility_tolerance : OptionValue::Double;
     "mip_heuristic_effort" => mip_heuristic_effort : OptionValue::Double;
@@ -4559,6 +5167,7 @@ mod tests {
             "lp_ipx_no_drop",
             "lp_ipx_soft_drop",
             "presolve_dep_eq_fixed_budget",
+            "presolve_cdouble_renorm",
             "lp_dualize_auto",
             "ipm_hipo_fast_blas",
             "ipm_hipo_cache_perm",
@@ -4578,6 +5187,38 @@ mod tests {
             "mip_allow_restart",
             "mip_alns",
             "mip_shift_and_propagate",
+            "mip_prod_ls",
+            "mip_assign_ls",
+            "mip_assign_ls_construct",
+            "mip_assign_ls_penalty",
+            "mip_assign_ls_eject",
+            "mip_assign_ls_empty",
+            "mip_assign_ls_ruin",
+            "mip_route_ls",
+            "mip_route_ls_work",
+            "mip_route_ls_inter",
+            "mip_route_ls_rerun",
+            "mip_class_heur_first",
+            "mip_class_heur_skip_fj",
+            "mip_route_ls_orig",
+            "mip_fcnd_ls",
+            "mip_fcnd_ls_work",
+            "mip_fcnd_ls_memory",
+            "mip_fcnd_ls_capscale",
+            "mip_fcnd_ls_polish",
+            "mip_fcnd_ls_relbudget",
+            "mip_fcnd_ls_skip_nh",
+            "mip_fcnd_ls_cold",
+            "mip_cover_ls",
+            "mip_cover_ls_work",
+            "mip_cover_ls_lagr",
+            "mip_cover_ls_wls",
+            "mip_cover_ls_kernel",
+            "mip_cover_ls_stall",
+            "mip_cover_ls_kernel_pay",
+            "mip_cover_ls_sub_probing_off",
+            "mip_cover_ls_negcost",
+            "mip_cover_ls_pre",
             "mip_cdcl_dive",
             "mip_root_bound_stall",
             "mip_cdcl_uip",
@@ -4600,6 +5241,7 @@ mod tests {
             "mip_cut_selection_hybrid",
             "mip_knapsack_cover_sepa",
             "mip_dff_separator",
+            "mip_modk_sepa_off",
             "mip_lp_skip_refactor_check",
             "mip_lp_keep_dse_weights",
             "miqp_oa",
@@ -4610,6 +5252,8 @@ mod tests {
             "misocp_oa_no_polish",
             "misocp_oa_lazy_only",
             "mip_engine",
+            "mip_cp_sched_start",
+            "mip_cp_sched_start_time",
             "mip_tableau_loosen",
             "mip_tableau_loosen_auto",
             "mip_ti_precedence_sepa",
@@ -4631,15 +5275,32 @@ mod tests {
             "mip_node_bigm_rows",
             "mip_node_bigm_min_ratio",
             "mip_rens_min_fixing_rate",
+            "mip_submip_nested_lns",
+            "mip_submip_heuristic_effort",
+            "mip_degenerate_duals_quota",
+            "mip_lns_node_quot",
             "mip_node_bigm_active",
             "mip_node_sepa_maxbounddist",
             "mip_node_sepa_freq",
             "mip_node_sepa_pool_only",
             "mip_node_sepa_max_rounds",
+            "mip_node_sepa_stall_rounds",
+            "mip_node_sepa_stall_gap",
+            "mip_node_sepa_cap_depth",
+            "mip_node_sepa_cap_bounddist",
             "mip_node_install_basis",
             "mip_node_rounding",
             "mip_node_rounding_polish",
+            "mip_relax_fix",
+            "mip_relax_fix_index",
+            "mip_relax_fix_window",
+            "mip_relax_fix_overlap",
+            "mip_relax_fix_time_frac",
+            "mip_relax_fix_future",
             "mip_debug_solution_file",
+            "mip_branch_oracle_file",
+            "mip_branch_oracle_log",
+            "mip_node_trace_file",
             "mip_detect_symmetry",
             "mip_feasibility_tolerance",
             "mip_heuristic_effort",
@@ -4683,6 +5344,7 @@ mod tests {
             "mip_primal_stall",
             "mip_improve_early_work",
             "mip_presolve_probing_cap",
+            "mip_presolve_probing_off",
             "mip_presolve_domcol_full",
             "mip_redcost_proof_uncapped",
             "mip_root_stall_scip",
@@ -4919,6 +5581,7 @@ mod tests {
             lp_ipx_no_drop: _,
             lp_ipx_soft_drop: _,
             presolve_dep_eq_fixed_budget: _,
+            presolve_cdouble_renorm: _,
             lp_dualize_auto: _,
             ipm_hipo_fast_blas: _,
             ipm_hipo_cache_perm: _,
@@ -4941,6 +5604,38 @@ mod tests {
             mip_orbitope_root_fix: _,
             mip_orbitope_full_fix: _,
             mip_shift_and_propagate: _,
+            mip_prod_ls: _,
+            mip_assign_ls: _,
+            mip_assign_ls_construct: _,
+            mip_assign_ls_penalty: _,
+            mip_assign_ls_eject: _,
+            mip_assign_ls_empty: _,
+            mip_assign_ls_ruin: _,
+            mip_route_ls: _,
+            mip_route_ls_work: _,
+            mip_route_ls_inter: _,
+            mip_route_ls_rerun: _,
+            mip_class_heur_first: _,
+            mip_class_heur_skip_fj: _,
+            mip_route_ls_orig: _,
+            mip_fcnd_ls: _,
+            mip_fcnd_ls_work: _,
+            mip_fcnd_ls_memory: _,
+            mip_fcnd_ls_capscale: _,
+            mip_fcnd_ls_polish: _,
+            mip_fcnd_ls_relbudget: _,
+            mip_fcnd_ls_skip_nh: _,
+            mip_fcnd_ls_cold: _,
+            mip_cover_ls: _,
+            mip_cover_ls_work: _,
+            mip_cover_ls_lagr: _,
+            mip_cover_ls_wls: _,
+            mip_cover_ls_kernel: _,
+            mip_cover_ls_stall: _,
+            mip_cover_ls_kernel_pay: _,
+            mip_cover_ls_sub_probing_off: _,
+            mip_cover_ls_negcost: _,
+            mip_cover_ls_pre: _,
             mip_cdcl_dive: _,
             mip_root_bound_stall: _,
             mip_cdcl_uip: _,
@@ -4953,6 +5648,7 @@ mod tests {
             mip_first_inc_root: _,
             mip_lattice_kernel: _,
             mip_presolve_probing_cap: _,
+            mip_presolve_probing_off: _,
             mip_presolve_domcol_full: _,
             mip_redcost_proof_uncapped: _,
             mip_root_stall_scip: _,
@@ -4968,6 +5664,7 @@ mod tests {
             mip_cut_selection_hybrid: _,
             mip_knapsack_cover_sepa: _,
             mip_dff_separator: _,
+            mip_modk_sepa_off: _,
             mip_lp_skip_refactor_check: _,
             mip_lp_keep_dse_weights: _,
             miqp_oa: _,
@@ -4978,6 +5675,8 @@ mod tests {
             misocp_oa_no_polish: _,
             misocp_oa_lazy_only: _,
             mip_engine: _,
+            mip_cp_sched_start: _,
+            mip_cp_sched_start_time: _,
             mip_tableau_loosen: _,
             mip_tableau_loosen_auto: _,
             mip_ti_precedence_sepa: _,
@@ -4999,15 +5698,32 @@ mod tests {
             mip_node_bigm_rows: _,
             mip_node_bigm_min_ratio: _,
             mip_rens_min_fixing_rate: _,
+            mip_submip_nested_lns: _,
+            mip_submip_heuristic_effort: _,
+            mip_degenerate_duals_quota: _,
+            mip_lns_node_quot: _,
             mip_node_bigm_active: _,
             mip_node_sepa_maxbounddist: _,
             mip_node_sepa_freq: _,
             mip_node_sepa_pool_only: _,
             mip_node_sepa_max_rounds: _,
+            mip_node_sepa_stall_rounds: _,
+            mip_node_sepa_stall_gap: _,
+            mip_node_sepa_cap_depth: _,
+            mip_node_sepa_cap_bounddist: _,
             mip_node_install_basis: _,
             mip_node_rounding: _,
             mip_node_rounding_polish: _,
+            mip_relax_fix: _,
+            mip_relax_fix_index: _,
+            mip_relax_fix_window: _,
+            mip_relax_fix_overlap: _,
+            mip_relax_fix_time_frac: _,
+            mip_relax_fix_future: _,
             mip_debug_solution_file: _,
+            mip_branch_oracle_file: _,
+            mip_branch_oracle_log: _,
+            mip_node_trace_file: _,
             mip_detect_symmetry: _,
             mip_feasibility_tolerance: _,
             mip_heuristic_effort: _,
@@ -5141,7 +5857,7 @@ mod tests {
         covered.extend_from_slice(INTERNAL_FIELDS);
         covered.sort_unstable();
         assert_eq!(covered, all_field_names());
-        assert_eq!(OPTION_RECORDS.len() + INTERNAL_FIELDS.len(), 345);
+        assert_eq!(OPTION_RECORDS.len() + INTERNAL_FIELDS.len(), 399);
     }
 
     #[test]
@@ -5169,6 +5885,9 @@ mod tests {
             "log_file",
             "mip_improving_solution_file",
             "mip_debug_solution_file",
+            "mip_branch_oracle_file",
+            "mip_branch_oracle_log",
+            "mip_node_trace_file",
         ];
         match (value, record.name) {
             (OptionValue::Str(text), name) if !CASE_PRESERVED.contains(&name) => {
@@ -5502,7 +6221,7 @@ mod tests {
         }
         // rusolve's own levers are all default-off bools, so the default search is unchanged. The exceptions are
         // `mip_cont_prop_improve`, a numeric lever (default 0.05, SCIP's boundstreps; HiGHS hard-codes 0.3),
-        // `lp_fold`, `lp_dualize_auto`, `ipm_hipo_fast_blas`, `lp_postsolve_fix_tiny`, `mip_lattice`, `ipm_hipo_dualize`, `mip_lattice_kernel` and `mip_zero_obj_cdcl` (default-on levers).
+        // `lp_fold`, `lp_dualize_auto`, `ipm_hipo_fast_blas`, `lp_postsolve_fix_tiny`, `mip_lattice`, `ipm_hipo_dualize`, `mip_lattice_kernel`, `mip_zero_obj_cdcl`, `mip_cp_sched_start`, `mip_assign_ls`, `mip_assign_ls_construct`, `mip_assign_ls_penalty`, `mip_assign_ls_eject`, `mip_assign_ls_ruin`, `mip_route_ls`, `mip_route_ls_inter`, `mip_route_ls_orig`, `mip_class_heur_first`, `mip_fcnd_ls`, `mip_fcnd_ls_cold`, `mip_cover_ls`, `mip_cover_ls_lagr`, `mip_cover_ls_kernel`, `mip_cover_ls_kernel_pay`, `mip_cover_ls_stall`, `mip_cover_ls_negcost`, `mip_cover_ls_sub_probing_off`, `mip_cover_ls_pre` (default-on levers); `mip_branch_oracle_file` / `mip_branch_oracle_log` / `mip_node_trace_file` are empty-string research-harness paths (off when empty).
         for record in OPTION_RECORDS
             .iter()
             .filter(|record| record.source != "HiGHS 1.16.0")
@@ -5510,14 +6229,30 @@ mod tests {
                 !matches!(
                     record.name,
                     "mip_engine"
+                        | "mip_cp_sched_start_time"
                         | "mip_cont_prop_improve"
                         | "mip_improve_early_work"
+                        | "mip_route_ls_work"
+                        | "mip_fcnd_ls_work"
+                        | "mip_cover_ls_work"
                         | "mip_node_bigm_min_ratio"
                         | "mip_rens_min_fixing_rate"
+                        | "mip_degenerate_duals_quota"
+                        | "mip_submip_heuristic_effort"
+                        | "mip_lns_node_quot"
                         | "mip_node_bigm_active"
                         | "mip_node_sepa_maxbounddist"
                         | "mip_node_sepa_freq"
                         | "mip_node_sepa_max_rounds"
+                        | "mip_node_sepa_stall_rounds"
+                        | "mip_node_sepa_stall_gap"
+                        | "mip_node_sepa_cap_depth"
+                        | "mip_node_sepa_cap_bounddist"
+                        | "mip_relax_fix_index"
+                        | "mip_relax_fix_window"
+                        | "mip_relax_fix_overlap"
+                        | "mip_relax_fix_time_frac"
+                        | "mip_relax_fix_future"
                         | "mip_pscost_variance_tol"
                         | "mip_child_selection"
                         | "mip_child_selection_switch_gap"
@@ -5545,11 +6280,34 @@ mod tests {
                         | "mip_lattice"
                         | "mip_lattice_kernel"
                         | "mip_zero_obj_cdcl"
+                        | "mip_cp_sched_start"
+                        | "mip_assign_ls"
+                        | "mip_assign_ls_construct"
+                        | "mip_assign_ls_penalty"
+                        | "mip_assign_ls_eject"
+                        | "mip_assign_ls_ruin"
+                        | "mip_route_ls"
+                        | "mip_route_ls_inter"
+                        | "mip_route_ls_orig"
+                        | "mip_class_heur_first"
+                        | "mip_fcnd_ls"
+                        | "mip_fcnd_ls_cold"
+                        | "mip_cover_ls"
+                        | "mip_cover_ls_lagr"
+                        | "mip_cover_ls_kernel"
+                        | "mip_cover_ls_kernel_pay"
+                        | "mip_cover_ls_stall"
+                        | "mip_cover_ls_negcost"
+                        | "mip_cover_ls_sub_probing_off"
+                        | "mip_cover_ls_pre"
                         | "ipm_hipo_cache_perm"
                         | "ipm_hipo_par_ne"
                         | "lp_postsolve_fix_tiny"
                         | "ipm_hipo_dualize"
                         | "ipm_hipo_amd_first"
+                        | "mip_branch_oracle_file"
+                        | "mip_branch_oracle_log"
+                        | "mip_node_trace_file"
                 )
             })
         {
@@ -5572,6 +6330,12 @@ mod tests {
                     lower: 0,
                     default: 0,
                     upper: 1000000,
+                }
+            } else if record.name == "mip_submip_nested_lns" {
+                RecordKind::Int {
+                    lower: 0,
+                    default: 0,
+                    upper: 2,
                 }
             } else if record.name == "mip_lp_keep_dse_weights" {
                 RecordKind::Int {

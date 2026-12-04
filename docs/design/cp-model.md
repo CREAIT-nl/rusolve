@@ -133,6 +133,39 @@ CP-SAT engine takes the model, so tighten the bounds, use constants, or select t
 (`mip_engine=cpsat`, installing OR-Tools if `rusolve-cli version` says it is missing). The error's
 help line says which of the two applies.
 
+## Schedule start (`mip_cp_sched_start`)
+
+On by default (`mip_cp_sched_start=false` turns it off). On a model with constant-size intervals and
+no-overlap or cumulative resources, the linearization alone often finds no schedule in minutes
+(RCPSP with 60 or 120 activities) or ends a few percent above the optimum (job shops). The default
+engine therefore first builds a schedule with a dedicated heuristic, maps it to your columns,
+derives the linearization's own binaries from it (`cp_lin::complete_aux`) and installs the point as
+the MIP start. The MIP adopts it only through its own feasibility check, then improves and proves
+it. The class is declared by the objects you wrote, not guessed from the matrix.
+
+What it reads (`crates/rusolve-cli/src/cp_sched.rs`): intervals with a constant size and a presence
+that is absent or fixed to 1; each no-overlap and each cumulative with constant demands and capacity;
+rows with exactly two interval columns of coefficients `+1` and `-1` as minimum time lags; column
+bounds as releases and latest starts. A regular objective (nonnegative costs on start or end
+columns, and columns `mk` whose rows all read `mk - end >= c`) is followed; any other objective is
+searched through the makespan and reported as such (`proxy_objective`). Anything else (a variable
+size or demand, a free presence, all-different, element, table, a cycle in the precedence rows)
+declines, and the reason is in the `start` entry of the CP report; the solve then runs as without it.
+
+Method, with sources: serial schedule generation with the latest-finish-time and most-total-successors
+rules and regret-based biased random sampling (Kolisch, EJOR 90, 1996; Drexl, Management Science 37,
+1991), forward-backward improvement (Valls, Ballestin and Quintanilla, EJOR 165, 2005), and for
+capacity-1 resources a tabu search on the critical path with the N5 neighbourhood (Nowicki and
+Smutnicki, Management Science 42, 1996). The work (sampling passes, tabu iterations) is counted in units scaled by
+`mip_cp_sched_start_time`, so a run is deterministic for a given `random_seed` unless the clock
+stops it at four times that budget; `mip_cp_sched_start_time` (seconds, default 1) is never more than a
+tenth of `time_limit`, and the heuristic's time is taken off `time_limit`. The point is checked with
+`CpModel::check` and against your rows before it is installed; a schedule that fails is declined.
+
+The CP report gets `start`: `{source: "cp_sched", installed, install: "full"|"sparse", objective,
+makespan, proxy_objective, activities, resources, passes, tabu_iterations, time_s}`, or
+`{source, installed: false, reason, time_s}`. `mip_engine=cpsat` ignores the option.
+
 ## Diagnostic codes
 
 | code | meaning |

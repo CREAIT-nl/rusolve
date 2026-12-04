@@ -15,6 +15,27 @@
 
 use core::cmp::Ordering;
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
+use core::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+
+/// HiGHS #3687 (`presolve_cdouble_renorm`, default off): whether both division operators
+/// renormalise their operands first, as HiGHS does after 1.16.0. Process-wide, because a
+/// `HighsCDouble` carries no options: the outermost `Highs::run` (or `Highs::presolve`) on a
+/// thread stores the option here (see `set_div_renorm`), and nested runs leave it alone, so a
+/// sub-solve with default options cannot clear it. Two concurrent top-level solves with
+/// different values of the option share the flag. A relaxed load of a static is one plain
+/// load and an untaken branch per division.
+static DIV_RENORM: AtomicBool = AtomicBool::new(false);
+
+/// Set the process-wide HiGHS #3687 division flag (see [`DIV_RENORM`]).
+pub fn set_div_renorm(on: bool) {
+    DIV_RENORM.store(on, AtomicOrdering::Relaxed);
+}
+
+/// The process-wide HiGHS #3687 division flag (see [`DIV_RENORM`]).
+#[inline(always)]
+pub fn div_renorm() -> bool {
+    DIV_RENORM.load(AtomicOrdering::Relaxed)
+}
 
 /// HiGHS: HighsCDouble.h::HighsCDouble
 #[derive(Clone, Copy, Debug, Default)]
@@ -204,26 +225,70 @@ impl MulAssign<HighsCDouble> for HighsCDouble {
     }
 }
 
-/// HiGHS: HighsCDouble.h::HighsCDouble::operator/=(double) (lines 108-115)
-impl DivAssign<f64> for HighsCDouble {
-    fn div_assign(&mut self, v: f64) {
+impl HighsCDouble {
+    /// HiGHS: HighsCDouble.h::HighsCDouble::operator/=(double) (lines 108-115). With `renorm`
+    /// it is the operator after HiGHS #3687 (`presolve_cdouble_renorm`), which calls
+    /// `renormalize()` first. The `/=` trait passes the process-wide flag; tests call this
+    /// directly so they do not depend on it.
+    #[inline(always)]
+    pub fn div_assign_f64(&mut self, v: f64, renorm: bool) {
+        // HiGHS #3687: the division is accurate for normalised operands only. If hi and lo
+        // are much larger than their sum, the rounding errors are relative to the parts and
+        // the correction step widens the gap between them, so repeated divisions can lose
+        // every digit. Renormalising does not change the value.
+        if renorm {
+            self.renormalize();
+        }
         let d = HighsCDouble::new(self.hi / v, self.lo / v);
         let mut c = d * v - *self;
         c.hi /= v;
         c.lo /= v;
         *self = d - c;
     }
-}
 
-/// HiGHS: HighsCDouble.h::HighsCDouble::operator/=(const HighsCDouble&) (lines 117-125)
-impl DivAssign<HighsCDouble> for HighsCDouble {
-    fn div_assign(&mut self, v: HighsCDouble) {
+    /// HiGHS: HighsCDouble.h::HighsCDouble::operator/=(const HighsCDouble&) (lines 117-125).
+    /// With `renorm` it is the operator after HiGHS #3687 (`presolve_cdouble_renorm`): the
+    /// dividend and a copy of the divisor are renormalised, and the divisor's `hi` replaces
+    /// `v.hi + v.lo` (equal after renormalising).
+    #[inline(always)]
+    pub fn div_assign_cdouble(&mut self, v: HighsCDouble, renorm: bool) {
+        if renorm {
+            // HiGHS #3687: renormalize a copy of the divisor (v may refer to *this)
+            let mut vn = v;
+            vn.renormalize();
+            self.renormalize();
+            let d = HighsCDouble::new(self.hi / vn.hi, self.lo / vn.hi);
+            let mut c = d * vn - *self;
+            c.hi /= vn.hi;
+            c.lo /= vn.hi;
+            *self = d - c;
+            return;
+        }
         let vdbl = v.hi + v.lo;
         let d = HighsCDouble::new(self.hi / vdbl, self.lo / vdbl);
         let mut c = d * v - *self;
         c.hi /= vdbl;
         c.lo /= vdbl;
         *self = d - c;
+    }
+}
+
+/// HiGHS: HighsCDouble.h::HighsCDouble::operator/=(double) (lines 108-115); HiGHS #3687 form
+/// when `presolve_cdouble_renorm` is on (see [`HighsCDouble::div_assign_f64`]).
+impl DivAssign<f64> for HighsCDouble {
+    #[inline]
+    fn div_assign(&mut self, v: f64) {
+        self.div_assign_f64(v, div_renorm());
+    }
+}
+
+/// HiGHS: HighsCDouble.h::HighsCDouble::operator/=(const HighsCDouble&) (lines 117-125);
+/// HiGHS #3687 form when `presolve_cdouble_renorm` is on (see
+/// [`HighsCDouble::div_assign_cdouble`]).
+impl DivAssign<HighsCDouble> for HighsCDouble {
+    #[inline]
+    fn div_assign(&mut self, v: HighsCDouble) {
+        self.div_assign_cdouble(v, div_renorm());
     }
 }
 

@@ -749,7 +749,11 @@ impl HighsNetdesignSeparator {
         if !self.detected {
             self.detect(ms, lp_relaxation, trans_lp.globaldom_);
         }
-        if ms.options_mip_.mip_netdesign_heur && !self.heur_done && !self.arcs.is_empty() {
+        if ms.options_mip_.mip_netdesign_heur
+            && !self.heur_done
+            && !self.arcs.is_empty()
+            && !crate::mip::fcnd_ls::skips_netdesign_heur(ms)
+        {
             self.heur_done = true;
             let nrow = ms.num_row();
             if let Some(x) = self.slope_scaling(ms, lp_relaxation, nrow) {

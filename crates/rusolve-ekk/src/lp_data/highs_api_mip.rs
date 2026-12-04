@@ -589,6 +589,7 @@ impl Highs {
             "lp_ipx_no_drop" => self.options_.lp_ipx_no_drop = value,
             "lp_ipx_soft_drop" => self.options_.lp_ipx_soft_drop = value,
             "presolve_dep_eq_fixed_budget" => self.options_.presolve_dep_eq_fixed_budget = value,
+            "presolve_cdouble_renorm" => self.options_.presolve_cdouble_renorm = value,
             "lp_dualize_auto" => self.options_.lp_dualize_auto = value,
             "ipm_hipo_fast_blas" => self.options_.ipm_hipo_fast_blas = value,
             "ipm_hipo_cache_perm" => self.options_.ipm_hipo_cache_perm = value,
@@ -614,6 +615,13 @@ impl Highs {
             "mip_orbitope_root_fix" => self.options_.mip_orbitope_root_fix = value,
             "mip_orbitope_full_fix" => self.options_.mip_orbitope_full_fix = value,
             "mip_shift_and_propagate" => self.options_.mip_shift_and_propagate = value,
+            "mip_prod_ls" => self.options_.mip_prod_ls = value,
+            "mip_assign_ls" => self.options_.mip_assign_ls = value,
+            "mip_assign_ls_construct" => self.options_.mip_assign_ls_construct = value,
+            "mip_assign_ls_penalty" => self.options_.mip_assign_ls_penalty = value,
+            "mip_assign_ls_eject" => self.options_.mip_assign_ls_eject = value,
+            "mip_assign_ls_empty" => self.options_.mip_assign_ls_empty = value,
+            "mip_assign_ls_ruin" => self.options_.mip_assign_ls_ruin = value,
             "mip_proximity" => self.options_.mip_proximity = value,
             "mip_improve_early" => self.options_.mip_improve_early = value,
             "mip_primal_stall" => self.options_.mip_primal_stall = value,
@@ -887,6 +895,9 @@ impl Highs {
         if option != "log_file"
             && option != "mip_improving_solution_file"
             && option != "mip_debug_solution_file"
+            && option != "mip_branch_oracle_file"
+            && option != "mip_branch_oracle_log"
+            && option != "mip_node_trace_file"
         {
             value_trim = value_trim.to_ascii_lowercase();
         }
@@ -927,6 +938,9 @@ impl Highs {
             "icrash_strategy" => self.options_.icrash_strategy = value_trim,
             "mip_improving_solution_file" => self.options_.mip_improving_solution_file = value_trim,
             "mip_debug_solution_file" => self.options_.mip_debug_solution_file = value_trim,
+            "mip_branch_oracle_file" => self.options_.mip_branch_oracle_file = value_trim,
+            "mip_branch_oracle_log" => self.options_.mip_branch_oracle_log = value_trim,
+            "mip_node_trace_file" => self.options_.mip_node_trace_file = value_trim,
             "mip_lp_solver" => self.options_.mip_lp_solver = value_trim,
             "mip_ipm_solver" => self.options_.mip_ipm_solver = value_trim,
             "hipo_parallel_type" => self.options_.hipo_parallel_type = value_trim,
@@ -1149,6 +1163,7 @@ impl Highs {
             "lp_ipx_no_drop" => Some(self.options_.lp_ipx_no_drop),
             "lp_ipx_soft_drop" => Some(self.options_.lp_ipx_soft_drop),
             "presolve_dep_eq_fixed_budget" => Some(self.options_.presolve_dep_eq_fixed_budget),
+            "presolve_cdouble_renorm" => Some(self.options_.presolve_cdouble_renorm),
             "lp_dualize_auto" => Some(self.options_.lp_dualize_auto),
             "ipm_hipo_fast_blas" => Some(self.options_.ipm_hipo_fast_blas),
             "ipm_hipo_cache_perm" => Some(self.options_.ipm_hipo_cache_perm),
@@ -1174,6 +1189,13 @@ impl Highs {
             "mip_orbitope_root_fix" => Some(self.options_.mip_orbitope_root_fix),
             "mip_orbitope_full_fix" => Some(self.options_.mip_orbitope_full_fix),
             "mip_shift_and_propagate" => Some(self.options_.mip_shift_and_propagate),
+            "mip_prod_ls" => Some(self.options_.mip_prod_ls),
+            "mip_assign_ls" => Some(self.options_.mip_assign_ls),
+            "mip_assign_ls_construct" => Some(self.options_.mip_assign_ls_construct),
+            "mip_assign_ls_penalty" => Some(self.options_.mip_assign_ls_penalty),
+            "mip_assign_ls_eject" => Some(self.options_.mip_assign_ls_eject),
+            "mip_assign_ls_empty" => Some(self.options_.mip_assign_ls_empty),
+            "mip_assign_ls_ruin" => Some(self.options_.mip_assign_ls_ruin),
             "mip_proximity" => Some(self.options_.mip_proximity),
             "mip_improve_early" => Some(self.options_.mip_improve_early),
             "mip_primal_stall" => Some(self.options_.mip_primal_stall),
@@ -1308,6 +1330,9 @@ impl Highs {
                 Some(self.options_.mip_improving_solution_file.clone())
             }
             "mip_debug_solution_file" => Some(self.options_.mip_debug_solution_file.clone()),
+            "mip_branch_oracle_file" => Some(self.options_.mip_branch_oracle_file.clone()),
+            "mip_branch_oracle_log" => Some(self.options_.mip_branch_oracle_log.clone()),
+            "mip_node_trace_file" => Some(self.options_.mip_node_trace_file.clone()),
             "hipo_system" => Some(self.options_.hipo_system.clone()),
             "hipo_parallel_type" => Some(self.options_.hipo_parallel_type.clone()),
             "hipo_ordering" => Some(self.options_.hipo_ordering.clone()),

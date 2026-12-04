@@ -157,6 +157,7 @@ impl HEkkDual {
                 } else {
                     // Non-logical basis
                     if near_optimal || ekk.options_.lp_dual_devex_start {
+                        crate::work::split_event(crate::work::SPLIT_EV_DEVEX); // reporting only
                         // Use Devex rather than compute steepest edge weights
                         crate::highs_log_dev!(
                             &ekk.options_.log_options,

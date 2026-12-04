@@ -4,6 +4,8 @@
 //!
 //! Part of the HiGHS MIP port.
 
+use crate::mip::branch_oracle::{BranchOracle, OracleChoice};
+use crate::mip::node_trace::{C_BR, tr_t0};
 use crate::mip::symmetry_dynamic::S3PathNode;
 use crate::mip::symmetry_dynamic::hook::{s3_child_path, s3_propagate};
 use crate::prelude::*;
@@ -200,13 +202,95 @@ impl HighsSearch {
             }
             let mut down_node_lb: f64 = self.get_current_lower_bound();
             let mut up_node_lb: f64 = self.get_current_lower_bound();
+            // rusolve mip_branch_oracle_file (mip/branch_oracle.rs): research harness, off by
+            // default; with the option empty `get` returns None and nothing below runs.
+            let oracle = if self.inheuristic {
+                None
+            } else {
+                BranchOracle::get(ctx.ms)
+            };
+            let mut oracle_trace = None;
+            if let Some(o) = &oracle {
+                let feastol = self.get_feas_tol(ctx);
+                let (choice, trace) = o.decide(
+                    ctx.ms,
+                    &self.localdom,
+                    ctx.lp.get_fractional_integers(),
+                    &ctx.lp.get_solution().col_value,
+                    ctx.pseudocost,
+                    self.get_current_depth(),
+                    ctx.lp.get_objective(),
+                    ctx.ms.mipdata_.num_nodes + self.nnodes,
+                    feastol,
+                );
+                oracle_trace = trace;
+                match choice {
+                    OracleChoice::Branch {
+                        col,
+                        down_first,
+                        down_ub,
+                        up_lb,
+                    } => {
+                        let x = ctx.lp.get_solution().col_value[col as usize];
+                        let fractional = ctx
+                            .lp
+                            .get_fractional_integers()
+                            .iter()
+                            .any(|&(fc, _)| fc == col);
+                        let (boundtype, boundval) = if down_first {
+                            (HighsBoundType::kUpper, down_ub)
+                        } else {
+                            (HighsBoundType::kLower, up_lb)
+                        };
+                        let currnode = self.nodestack.last_mut().unwrap();
+                        currnode.branchingdecision.column = col;
+                        // a column that is integral in this LP is branched like the HiGHS
+                        // fallback branch below: branching point = the first child's bound
+                        currnode.branching_point = if fractional { x } else { boundval };
+                        let lb = currnode.lower_bound;
+                        set_branch_decision(currnode, boundtype, boundval, lb);
+                        child_lb = lb;
+                        if let Some(t) = oracle_trace.take() {
+                            o.finish(ctx.ms, t, col);
+                        }
+                        result = HighsSearch_NodeResult::kBranched;
+                        break;
+                    }
+                    OracleChoice::Restrict(mask) => self.oracle_mask = mask,
+                    OracleChoice::Keep => {}
+                }
+            }
+            // rusolve mip_node_trace_file (mip/node_trace.rs): timing only
+            let tr_t = tr_t0(self.tr_on(ctx.ms));
+            let tr_sb0 = self.get_strong_branching_lp_iterations(ctx.ms);
             let branchcand = self.select_branching_candidate(
                 ctx,
                 sbmaxiters,
                 &mut down_node_lb,
                 &mut up_node_lb,
             );
+            if let Some(t) = tr_t {
+                self.tr_add(ctx.ms, C_BR, t);
+                let sb = self.get_strong_branching_lp_iterations(ctx.ms) - tr_sb0;
+                self.tr_acc(ctx.ms).add_sb_iters(sb);
+                if branchcand != -1 {
+                    let ncand = ctx.lp.get_fractional_integers().len();
+                    let feastol = self.get_feas_tol(ctx);
+                    self.tr_branch_info(ctx.ms, branchcand, ncand, feastol);
+                }
+            }
             child_lb = self.nodestack.last().unwrap().lower_bound;
+            if let Some(o) = &oracle {
+                self.oracle_mask.clear();
+                if let Some(t) = oracle_trace.take() {
+                    let chosen = if branchcand != -1 {
+                        ctx.lp.get_fractional_integers()[branchcand as usize].0
+                    } else {
+                        -1
+                    };
+                    o.finish(ctx.ms, t, chosen);
+                }
+            }
             if branchcand != -1 {
                 let branching = ctx.lp.get_fractional_integers()[branchcand as usize];
                 {
@@ -554,6 +638,9 @@ impl HighsSearch {
                 // this particular assignment
                 self.nodestack.last_mut().unwrap().opensubtrees = 0;
                 result = HighsSearch_NodeResult::kLpInfeasible;
+                if self.tr_on(ctx.ms) {
+                    self.tr_emit(ctx.ms, "pf", None);
+                }
                 return result;
             }
             ctx.lp.set_iteration_limit(kHighsIInf);
@@ -616,6 +703,9 @@ impl HighsSearch {
                             // LP still not solved, give up and declare as infeasible
                             self.nodestack.last_mut().unwrap().opensubtrees = 0;
                             result = HighsSearch_NodeResult::kLpInfeasible;
+                            if self.tr_on(sub.ms) {
+                                self.tr_emit(sub.ms, "pf", None);
+                            }
                         }
                     }
                 }
@@ -630,6 +720,10 @@ impl HighsSearch {
         let domchg_pos: HighsInt = self.localdom.get_domain_change_stack().len() as HighsInt;
 
         let branching_decision = self.nodestack.last().unwrap().branchingdecision.clone();
+        if self.tr_on(ctx.ms) {
+            let down_first = branching_decision.boundtype == HighsBoundType::kUpper;
+            self.tr_emit(ctx.ms, "b", Some((branching_decision.column, down_first)));
+        }
         if ctx.ms.options_mip_.mip_symmetry_dynamic {
             // mip_symmetry_dynamic: SCIP symmetry_orbitopal.c lines 720-962 at 32dd425
             // (G15: child path built before the branching change_bound, D3; no stabilizer
@@ -749,7 +843,8 @@ impl HighsSearch {
                 None
             };
 
-            let mut prune = nodelb > self.get_cutoff_bound(ctx) || self.localdom.infeasible();
+            let bound_prune = nodelb > self.get_cutoff_bound(ctx);
+            let mut prune = bound_prune || self.localdom.infeasible();
             if !prune {
                 self.localdom.propagate(ctx.ms);
                 prune = self.localdom.infeasible();
@@ -776,6 +871,10 @@ impl HighsSearch {
                 }
             }
             if prune {
+                if self.tr_on(ctx.ms) {
+                    let depth = self.get_current_depth() + 1;
+                    self.tr_unpushed(ctx.ms, self.nodestack.len() - 1, bound_prune, depth);
+                }
                 self.localdom.backtrack(ctx.ms);
                 self.localdom.clear_changed_cols_2(num_changed_cols);
                 if self.count_tree_weight {
@@ -899,7 +998,8 @@ impl HighsSearch {
                 None
             };
 
-            let mut prune = nodelb > self.get_cutoff_bound(ctx) || self.localdom.infeasible();
+            let bound_prune = nodelb > self.get_cutoff_bound(ctx);
+            let mut prune = bound_prune || self.localdom.infeasible();
             if !prune {
                 self.localdom.propagate(ctx.ms);
                 prune = self.localdom.infeasible();
@@ -926,6 +1026,10 @@ impl HighsSearch {
                 }
             }
             if prune {
+                if self.tr_on(ctx.ms) {
+                    let depth = self.get_current_depth() + 1;
+                    self.tr_unpushed(ctx.ms, self.nodestack.len() - 1, bound_prune, depth);
+                }
                 self.localdom.backtrack(ctx.ms);
                 self.localdom.clear_changed_cols_2(num_changed_cols);
                 if self.count_tree_weight {
@@ -943,6 +1047,16 @@ impl HighsSearch {
                 if node_to_queue {
                     let queue_estimate = self.nodestack.last().unwrap().estimate;
                     let depth = self.get_current_depth() + 1;
+                    if self.tr_on(ctx.ms) {
+                        let parent = self
+                            .nodestack
+                            .last()
+                            .unwrap()
+                            .tr
+                            .as_ref()
+                            .map_or(0, |a| a.id);
+                        self.tr_next = [0, parent];
+                    }
                     // mip_symmetry_dynamic: SCIP symmetry_orbitopal.c lines 720-962 at
                     // 32dd425 (the queued sibling carries its path, D3)
                     self.stash_node_to_processed(
@@ -1009,6 +1123,16 @@ impl HighsSearch {
                 let depth = self.get_current_depth() + 1;
                 // mip_node_install_basis: the queued sibling carries its parent's basis
                 let basis = self.queued_node_basis(ctx);
+                if self.tr_on(ctx.ms) {
+                    let parent = self
+                        .nodestack
+                        .last()
+                        .unwrap()
+                        .tr
+                        .as_ref()
+                        .map_or(0, |a| a.id);
+                    ctx.node_queue(nodequeue).next_trace = [0, parent];
+                }
                 let tmp_tree_weight = if s3 || basis.is_some() {
                     // mip_symmetry_dynamic: SCIP symmetry_orbitopal.c lines 720-962 at
                     // 32dd425 (the queued sibling carries its path, D3)
@@ -1675,10 +1799,12 @@ mod tests {
     /// rusolve `mip_node_install_basis` and `mip_node_sepa_max_rounds`: with the plunge levers
     /// on (so that most nodes come from the queue), queued nodes start from their parent's
     /// basis and node separation stops after one round, and the solve still proves the
-    /// enumerated optimum in both search loops.
+    /// enumerated optimum in both search loops. `adaptive` adds the stall rule
+    /// (`mip_node_sepa_stall_rounds`, in both its tests) and the cap exemptions
+    /// (`mip_node_sepa_cap_depth`, `mip_node_sepa_cap_bounddist`).
     #[test]
     fn node_install_levers_keep_optimum() {
-        let solve = |h16: bool, basis: bool, rounds: HighsInt| {
+        let solve = |h16: bool, basis: bool, rounds: HighsInt, adaptive: HighsInt| {
             std::thread::spawn(move || {
                 initialize_scheduler(1);
                 let mut options = base_options();
@@ -1689,6 +1815,12 @@ mod tests {
                 options.mip_plunge_bestbound_freq = 1;
                 options.mip_node_install_basis = basis;
                 options.mip_node_sepa_max_rounds = rounds;
+                if adaptive > 0 {
+                    options.mip_node_sepa_stall_rounds = adaptive;
+                    options.mip_node_sepa_stall_gap = if adaptive == 1 { 0.05 } else { 0.0 };
+                    options.mip_node_sepa_cap_depth = 3;
+                    options.mip_node_sepa_cap_bounddist = 0.2;
+                }
                 let lp = knapsack_lp(20);
                 let solution = HighsSolution::default();
                 let mut callback = HighsCallback::default();
@@ -1704,8 +1836,14 @@ mod tests {
         };
         let opt = brute_force_optimum(&knapsack_lp(20));
         for h16 in [false, true] {
-            for (basis, rounds) in [(true, 0), (false, 1), (true, 1)] {
-                let on = solve(h16, basis, rounds);
+            for (basis, rounds, adaptive) in [
+                (true, 0, 0),
+                (false, 1, 0),
+                (true, 1, 0),
+                (false, 1, 1),
+                (false, 0, 2),
+            ] {
+                let on = solve(h16, basis, rounds, adaptive);
                 assert_eq!(on.0, HighsModelStatus::kOptimal);
                 assert!(
                     (on.1 - opt).abs() <= 1e-9 * opt.abs().max(1.0),

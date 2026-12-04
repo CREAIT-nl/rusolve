@@ -1298,6 +1298,13 @@ pub fn run_mip_trace(args: &[String]) -> ExitCode {
     highs.set_option_value_bool("mip_lattice", false);
     highs.set_option_value_bool("mip_lattice_kernel", false);
     highs.set_option_value_bool("mip_heur_lp_quota", false);
+    // the class heuristics are default-on (each acts only on a model its detection admits); the
+    // oracle has none of them
+    highs.set_option_value_bool("mip_route_ls", false);
+    highs.set_option_value_bool("mip_fcnd_ls", false);
+    highs.set_option_value_bool("mip_cover_ls", false);
+    highs.set_option_value_bool("mip_cover_ls_pre", false);
+    highs.set_option_value_bool("mip_class_heur_first", false);
     highs.set_option_value_double("time_limit", time_limit);
     for arg in &args[first_option..] {
         let Some(eq) = arg.find('=').filter(|&e| e > 0) else {

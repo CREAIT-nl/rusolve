@@ -29,3 +29,4 @@ The HiGHS utility layer: vectors, sparse matrices, the LU factor `HFactor`, hash
 
 ## Pitfalls
 - The C++ standard library is not specified bit for bit; `std::sort` and hash behavior differ between libstdc++ and libc++, so `cpp_std.rs` carries the implementations the port uses (`RUSOLVE_STD_LIBSTDCXX` selects the libstdc++ variant).
+- `HighsCDouble` division reads a process-wide flag: HiGHS #3687 (renormalise both `/=` operators, behind `presolve_cdouble_renorm`, default off), stored by the outermost `Highs::run` or `Highs::presolve` on a thread. Tests that need one form call `div_assign_f64` / `div_assign_cdouble` with an explicit flag instead of setting it, because the tests of a binary share the process.

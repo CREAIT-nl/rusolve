@@ -37,6 +37,7 @@ pub mod highs_presolve_api;
 pub mod highs_qp;
 pub mod highs_ranging;
 pub mod highs_rays;
+pub mod highs_relax_fix;
 pub mod highs_run;
 pub mod highs_run_data;
 pub mod highs_scale_api;

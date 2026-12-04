@@ -243,17 +243,17 @@ impl HighsSparseMatrix {
         ar_p_end.resize(num_row as usize, 0);
         ar_end.resize(num_row as usize, 0);
         // Count the nonzeros of nonbasic and basic columns in each row
-        for i_col in 0..num_col {
-            if all_in_partition || in_partition.unwrap()[i_col as usize] != 0 {
-                for i_el in a_start[i_col as usize]..a_start[(i_col + 1) as usize] {
-                    let i_row = a_index[i_el as usize];
-                    ar_p_end[i_row as usize] += 1;
-                }
+        // PORT NOTE (perf): the C++ loops over `i_el`, written over the column's slices so
+        // the source reads are not bounds-checked; same counts and same insertion order.
+        for i_col in 0..num_col as usize {
+            let col = a_start[i_col] as usize..a_start[i_col + 1] as usize;
+            let count: &mut [HighsInt] = if all_in_partition || in_partition.unwrap()[i_col] != 0 {
+                &mut ar_p_end[..]
             } else {
-                for i_el in a_start[i_col as usize]..a_start[(i_col + 1) as usize] {
-                    let i_row = a_index[i_el as usize];
-                    ar_end[i_row as usize] += 1;
-                }
+                &mut ar_end[..]
+            };
+            for &i_row in &a_index[col] {
+                count[i_row as usize] += 1;
             }
         }
         // Compute the starts and turn the lengths into ends
@@ -268,23 +268,18 @@ impl HighsSparseMatrix {
         // Insert the entries
         ar_index.resize(num_nz as usize, 0);
         ar_value.resize(num_nz as usize, 0.0);
-        for i_col in 0..num_col {
-            if all_in_partition || in_partition.unwrap()[i_col as usize] != 0 {
-                for i_el in a_start[i_col as usize]..a_start[(i_col + 1) as usize] {
-                    let i_row = a_index[i_el as usize];
-                    let i_to_el = ar_p_end[i_row as usize];
-                    ar_p_end[i_row as usize] += 1;
-                    ar_index[i_to_el as usize] = i_col;
-                    ar_value[i_to_el as usize] = a_value[i_el as usize];
-                }
+        for i_col in 0..num_col as usize {
+            let col = a_start[i_col] as usize..a_start[i_col + 1] as usize;
+            let next: &mut [HighsInt] = if all_in_partition || in_partition.unwrap()[i_col] != 0 {
+                &mut ar_p_end[..]
             } else {
-                for i_el in a_start[i_col as usize]..a_start[(i_col + 1) as usize] {
-                    let i_row = a_index[i_el as usize];
-                    let i_to_el = ar_end[i_row as usize];
-                    ar_end[i_row as usize] += 1;
-                    ar_index[i_to_el as usize] = i_col;
-                    ar_value[i_to_el as usize] = a_value[i_el as usize];
-                }
+                &mut ar_end[..]
+            };
+            for (&i_row, &value) in a_index[col.clone()].iter().zip(&a_value[col]) {
+                let i_to_el = next[i_row as usize] as usize;
+                next[i_row as usize] += 1;
+                ar_index[i_to_el] = i_col as HighsInt;
+                ar_value[i_to_el] = value;
             }
         }
         self.format_ = MatrixFormat::kRowwisePartitioned;

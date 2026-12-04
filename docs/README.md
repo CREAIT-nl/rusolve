@@ -11,6 +11,7 @@
 | [`design/diagnostics.md`](design/diagnostics.md) | The diagnostics contract: codes, JSON shape, exit codes |
 | [`design/install.md`](design/install.md) | `install.sh`: installing `rusolve-cli`, and OR-Tools for CP-SAT on request |
 | [`design/mcp.md`](design/mcp.md) | The MCP server (`rusolve-cli mcp`) and its tools |
+| [`design/relax-fix.md`](design/relax-fix.md) | `mip_relax_fix`: a relax-and-fix start for models with a time axis in the column names |
 | [`design/hooks.md`](design/hooks.md), [`design/wasm-hooks.md`](design/wasm-hooks.md) | Custom cut separators, branching rules and node selectors, in Python or sandboxed WebAssembly |
 | [`schema/`](schema) | JSON Schemas for every `--format json` output |
 

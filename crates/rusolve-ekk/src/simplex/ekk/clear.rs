@@ -286,6 +286,20 @@ impl HEkk {
     pub fn update_status(&mut self, action: LpAction) {
         debug_assert!(!self.status_.is_dualized);
         debug_assert!(!self.status_.is_permuted);
+        // Not in HiGHS, reporting only (work.rs split): a row, column or scaling change makes a
+        // new LP version for the identical-input INVERT counter.
+        if crate::work::split_on() {
+            match action {
+                LpAction::kNewBounds
+                | LpAction::kNewCosts
+                | LpAction::kNewBasis
+                | LpAction::kBacktracking => {}
+                _ => {
+                    self.split_lp_version_ += 1;
+                    self.split_keys_.clear();
+                }
+            }
+        }
         // rusolve lever `mip_lp_keep_dse_weights` (not in HiGHS, dse_keep.rs): save the dual
         // steepest-edge weights by variable before a basis or row change drops them. Row
         // deletion saves and renumbers in `delete_rows`; a change of columns or scaling drops

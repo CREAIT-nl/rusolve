@@ -52,6 +52,11 @@ pub struct HighsOptions {
     pub mip_max_stall_nodes: HighsInt,
     pub mip_max_start_nodes: HighsInt,
     pub mip_debug_solution_file: String,
+    /// rusolve research harness (mip/branch_oracle.rs); empty = off.
+    pub mip_branch_oracle_file: String,
+    pub mip_branch_oracle_log: String,
+    /// rusolve research harness (mip/node_trace.rs); empty = off.
+    pub mip_node_trace_file: String,
     pub mip_improving_solution_save: bool,
     pub mip_improving_solution_report_sparse: bool,
     pub mip_improving_solution_file: String,
@@ -232,6 +237,9 @@ pub struct HighsOptions {
     pub mip_cut_selection_hybrid: bool,
     pub mip_knapsack_cover_sepa: bool,
     pub mip_dff_separator: bool,
+    /// rusolve measurement switch: the mod-k separator is not added to the separator list
+    /// (mip/separation.rs). Off = the HiGHS separator list.
+    pub mip_modk_sepa_off: bool,
     // rusolve: MIP LP solves skip the factor accuracy test on a rebuild (lp_relaxation/part1.rs)
     pub mip_lp_skip_refactor_check: bool,
     // rusolve: MIP LP solves keep DSE weights by variable across basis and row changes
@@ -248,6 +256,10 @@ pub struct HighsOptions {
     pub misocp_oa_lazy_only: bool,
     // rusolve: which engine `rusolve mip` / MCP `solve` runs, `highs` (the port) or `cpsat` (OR-Tools CP-SAT, an optional build; rusolve-cli/src/cpsat_solve.rs)
     pub mip_engine: String,
+    // rusolve: on a CP model (intervals, no-overlap, cumulative) solved by the linearization, build a schedule with a dedicated heuristic and install it as the MIP start (rusolve-cli/src/cp_sched.rs)
+    pub mip_cp_sched_start: bool,
+    // rusolve: seconds the schedule heuristic may run (capped at a tenth of time_limit)
+    pub mip_cp_sched_start_time: f64,
     // rusolve: relax the tableau separator's weight-range and density limits
     pub mip_tableau_loosen: bool,
     pub mip_tableau_loosen_auto: bool,
@@ -290,6 +302,17 @@ pub struct HighsOptions {
     pub mip_plunge_bestbound_freq: HighsInt,
     /// rusolve: RENS skips its sub-MIP when the fixing rate is below this (0 = off).
     pub mip_rens_min_fixing_rate: f64,
+    /// rusolve: which sub-MIP heuristics a sub-MIP may start (SCIP SCIPsetSubscipsOff).
+    /// 0 = HiGHS (all), 1 = only at the sub-MIP's root, 2 = none.
+    pub mip_submip_nested_lns: HighsInt,
+    /// rusolve: heuristic effort inside a sub-MIP. 0.8 = HiGHS.
+    pub mip_submip_heuristic_effort: f64,
+    /// rusolve: BTRANs computeBasicDegenerateDuals may spend per simplex iteration of the LP
+    /// relaxation, over its life. 0 = no cap (HiGHS).
+    pub mip_degenerate_duals_quota: f64,
+    /// rusolve: node budget of the tree RINS/RENS sub-MIPs as a share of the tree nodes (SCIP
+    /// heur_rins.c nodesquot). 0 = off (HiGHS).
+    pub mip_lns_node_quot: f64,
     /// rusolve: tree-node separation gate (SCIP sepa.c maxbounddist / freq). 1.0 and 1 = HiGHS
     /// (separate at every node); pool_only keeps the cut-pool round at nodes the gate skips.
     pub mip_node_sepa_maxbounddist: f64,
@@ -298,6 +321,18 @@ pub struct HighsOptions {
     /// rusolve: at most this many separation rounds at a tree node (SCIP separating/maxrounds).
     /// 0 = no limit (HiGHS).
     pub mip_node_sepa_max_rounds: HighsInt,
+    /// rusolve: stop tree-node separation after this many consecutive stalled rounds (SCIP
+    /// separating/maxstallrounds). 0 = off (HiGHS).
+    pub mip_node_sepa_stall_rounds: HighsInt,
+    /// rusolve: with mip_node_sepa_stall_rounds, a round stalls when it closes at most this share
+    /// of the node's gap (cutoff - objective). 0 = SCIP's test (relative objective change).
+    pub mip_node_sepa_stall_gap: f64,
+    /// rusolve: mip_node_sepa_max_rounds does not apply at nodes shallower than this depth.
+    /// 0 = the cap applies at every node.
+    pub mip_node_sepa_cap_depth: HighsInt,
+    /// rusolve: mip_node_sepa_max_rounds does not apply at nodes whose bound distance (as in
+    /// mip_node_sepa_maxbounddist) is below this. 0 = the cap applies at every node.
+    pub mip_node_sepa_cap_bounddist: f64,
     /// rusolve: a node installed from the queue starts its LP from its parent's basis (SCIP
     /// tree.c, the LP state of the fork). false = HiGHS (the LP keeps its current basis).
     pub mip_node_install_basis: bool,
@@ -306,6 +341,21 @@ pub struct HighsOptions {
     pub mip_node_rounding: HighsInt,
     /// rusolve: with mip_node_rounding, polish each found point by 1-opt (SCIP heur_oneopt.c).
     pub mip_node_rounding_polish: bool,
+    /// rusolve: relax-and-fix start heuristic for planning MIPs with a time axis declared through
+    /// column names (Pochet and Wolsey 2006, ch. 3). false = off (HiGHS).
+    pub mip_relax_fix: bool,
+    /// rusolve: with mip_relax_fix, which numeric token of a column name, counted from the end,
+    /// is its period (1 = the last).
+    pub mip_relax_fix_index: HighsInt,
+    /// rusolve: with mip_relax_fix, periods per window (0 = automatic).
+    pub mip_relax_fix_window: HighsInt,
+    /// rusolve: with mip_relax_fix, periods shared by consecutive windows.
+    pub mip_relax_fix_overlap: HighsInt,
+    /// rusolve: with mip_relax_fix, the share of time_limit the heuristic may use.
+    pub mip_relax_fix_time_frac: f64,
+    /// rusolve: with mip_relax_fix, 1 = the columns of future windows and every row that touches one
+    /// are dropped from each window's sub-problem, 0 = they stay as continuous relaxation.
+    pub mip_relax_fix_future: HighsInt,
     // rusolve: SCIP 11 heuristics/oneopt, not a 1.15.1 option
     pub mip_heuristic_run_oneopt: bool,
     // rusolve: SCIP 11 heuristics/crossover, not a 1.15.1 option
@@ -345,6 +395,70 @@ pub struct HighsOptions {
     // rusolve: Shift-and-Propagate, a pre-root LP-free primal
     // heuristic (Berthold & Hendel 2015, SCIP heur_shiftandpropagate.c); not a HiGHS option
     pub mip_shift_and_propagate: bool,
+    /// rusolve: local search over the binaries of a product-linearised model (`mip/prod_ls.rs`)
+    pub mip_prod_ls: bool,
+    /// rusolve: assignment local search extension of mip_prod_ls (`mip/prod_ls/`)
+    pub mip_assign_ls: bool,
+    /// rusolve: assignment local search extension of mip_prod_ls (`mip/prod_ls/`)
+    pub mip_assign_ls_construct: bool,
+    /// rusolve: assignment local search extension of mip_prod_ls (`mip/prod_ls/`)
+    pub mip_assign_ls_penalty: bool,
+    /// rusolve: assignment local search extension of mip_prod_ls (`mip/prod_ls/`)
+    pub mip_assign_ls_eject: bool,
+    /// rusolve: assignment local search extension of mip_prod_ls (`mip/prod_ls/`)
+    pub mip_assign_ls_empty: bool,
+    /// rusolve: assignment local search extension of mip_prod_ls (`mip/prod_ls/`)
+    pub mip_assign_ls_ruin: bool,
+    /// rusolve: routing local search (savings + SISR) on two-index routing models (`mip/route_ls/`)
+    pub mip_route_ls: bool,
+    /// rusolve: work budget of mip_route_ls, in inner-loop steps (`mip/route_ls/`)
+    pub mip_route_ls_work: f64,
+    /// rusolve: inter-route local search on the best solutions of mip_route_ls (`mip/route_ls/ls.rs`)
+    pub mip_route_ls_inter: bool,
+    /// rusolve: rerun mip_route_ls from new MIP incumbents (`mip/route_ls/rerun.rs`)
+    pub mip_route_ls_rerun: bool,
+    /// rusolve: run the class heuristics right after the trivial heuristics, before feasibility jump (`mip/class_heur.rs`)
+    pub mip_class_heur_first: bool,
+    /// rusolve: with mip_class_heur_first, skip feasibility jump after a class heuristic improved the incumbent
+    pub mip_class_heur_skip_fj: bool,
+    /// rusolve: with mip_route_ls, read the original model when the presolved one is declined (`mip/route_ls/orig.rs`)
+    pub mip_route_ls_orig: bool,
+    /// rusolve: fixed-charge heuristic (dynamic slope scaling) on fixed-charge models (`mip/fcnd_ls/`)
+    pub mip_fcnd_ls: bool,
+    /// rusolve: work budget of mip_fcnd_ls, in simplex iterations of its flow LPs (`mip/fcnd_ls/`)
+    pub mip_fcnd_ls_work: f64,
+    /// rusolve: Lagrangean perturbation and long-term memory after slope scaling (`mip/fcnd_ls/perturb.rs`)
+    pub mip_fcnd_ls_memory: bool,
+    /// rusolve: capacity scaling in mip_fcnd_ls (`mip/fcnd_ls/capscale.rs`)
+    pub mip_fcnd_ls_capscale: bool,
+    /// rusolve: restricted MIP over the best patterns of mip_fcnd_ls (`mip/fcnd_ls/polish.rs`)
+    pub mip_fcnd_ls_polish: bool,
+    /// rusolve: stop mip_fcnd_ls's slope scaling after REL_UNITS first-LP works, inside the work cap (`mip/fcnd_ls/`)
+    pub mip_fcnd_ls_relbudget: bool,
+    /// rusolve: skip mip_netdesign_heur on models mip_fcnd_ls admitted (`mip/fcnd_ls/`)
+    pub mip_fcnd_ls_skip_nh: bool,
+    /// rusolve: solve every flow LP of mip_fcnd_ls from scratch with the dual simplex (`mip/fcnd_ls/flow.rs`)
+    pub mip_fcnd_ls_cold: bool,
+    /// rusolve: set covering / partitioning heuristic (greedy and its lanes) on cover models (`mip/cover_ls/`)
+    pub mip_cover_ls: bool,
+    /// rusolve: work budget of mip_cover_ls, in elementary operations (`mip/cover_ls/`)
+    pub mip_cover_ls_work: f64,
+    /// rusolve: Lagrangian heuristic (core problem, subgradient, column fixing) in mip_cover_ls (`mip/cover_ls/lagr.rs`)
+    pub mip_cover_ls_lagr: bool,
+    /// rusolve: weighting local search in mip_cover_ls (`mip/cover_ls/wls.rs`)
+    pub mip_cover_ls_wls: bool,
+    /// rusolve: kernel search by restricted sub-MIPs in mip_cover_ls (`mip/cover_ls/kernel.rs`)
+    pub mip_cover_ls_kernel: bool,
+    /// rusolve: stall stops and one work share per method in mip_cover_ls (`mip/cover_ls/mod.rs`)
+    pub mip_cover_ls_stall: bool,
+    /// rusolve: kernel search sub-MIPs only when they can pay, in mip_cover_ls (`mip/cover_ls/kernel.rs`)
+    pub mip_cover_ls_kernel_pay: bool,
+    /// rusolve: no presolve probing in the restricted sub-MIPs of mip_cover_ls (`mip/cover_ls/submip.rs`)
+    pub mip_cover_ls_sub_probing_off: bool,
+    /// rusolve: admit a negative-cost free column that only cover rows hold, fixed at one, in mip_cover_ls (`mip/cover_ls/gate.rs`)
+    pub mip_cover_ls_negcost: bool,
+    /// rusolve: greedy and lagr of mip_cover_ls on the original model before presolve, the point as a start (`mip/cover_ls/pre.rs`)
+    pub mip_cover_ls_pre: bool,
     // rusolve: proximity search (Fischetti-Monaci 2014, SCIP heur_proximity.c) and local branching (Fischetti-Lodi 2003, SCIP heur_localbranching.c) improvement sub-MIPs on the main thread; not HiGHS options
     pub mip_proximity: bool,
     // rusolve: pre-root proximity-search chain right after the feasibility jump
@@ -376,6 +490,9 @@ pub struct HighsOptions {
     pub mip_lattice_kernel: bool,
     /// Stop MIP presolve probing after 10000 probed binaries.
     pub mip_presolve_probing_cap: bool,
+    /// rusolve measurement switch: MIP presolve skips its probing step, HPresolve::runProbing
+    /// (presolve/hpresolve/mip_probing.rs). Off = HiGHS behaviour.
+    pub mip_presolve_probing_off: bool,
     pub mip_presolve_domcol_full: bool,
     /// rusolve: presolve probing stops after this many successive probes without a deletion or
     /// a new clique (SCIP presolving/probing/maxuseless); 0 = off.
@@ -454,6 +571,11 @@ pub struct HighsOptions {
     pub lp_ipx_no_drop: bool,
     pub lp_ipx_soft_drop: bool,
     pub presolve_dep_eq_fixed_budget: bool,
+    /// HiGHS #3687 (post-1.16.0 backport): renormalise both `HighsCDouble` division operators
+    /// and use `row % 100` for the strengthenInequalities time check. The division part is
+    /// process-wide: the outermost `Highs::run` (or `Highs::presolve`) on a thread copies the
+    /// flag into `util::highs_cdouble`.
+    pub presolve_cdouble_renorm: bool,
     pub lp_dualize_auto: bool,
     /// rusolve: packed dgemm and grouped dtrsm in the HiPO factorisation.
     pub ipm_hipo_fast_blas: bool,
@@ -862,6 +984,9 @@ impl Default for HighsOptions {
             mip_max_stall_nodes: kHighsIInf,
             mip_max_start_nodes: 500,
             mip_debug_solution_file: String::new(),
+            mip_branch_oracle_file: String::new(),
+            mip_branch_oracle_log: String::new(),
+            mip_node_trace_file: String::new(),
             mip_improving_solution_save: false,
             mip_improving_solution_report_sparse: false,
             mip_improving_solution_file: String::new(),
@@ -992,6 +1117,7 @@ impl Default for HighsOptions {
             mip_cut_selection_hybrid: false,
             mip_knapsack_cover_sepa: false,
             mip_dff_separator: false,
+            mip_modk_sepa_off: false,
             mip_lp_skip_refactor_check: false,
             mip_lp_keep_dse_weights: 0,
             miqp_oa: false,
@@ -1002,6 +1128,8 @@ impl Default for HighsOptions {
             misocp_oa_no_polish: false,
             misocp_oa_lazy_only: false,
             mip_engine: "highs".to_string(),
+            mip_cp_sched_start: true,
+            mip_cp_sched_start_time: 1.0,
             mip_tableau_loosen: false,
             mip_tableau_loosen_auto: false,
             mip_ti_precedence_sepa: true,
@@ -1024,13 +1152,27 @@ impl Default for HighsOptions {
             mip_plunge_max_nodes: 0,
             mip_plunge_bestbound_freq: 0,
             mip_rens_min_fixing_rate: 0.0,
+            mip_submip_nested_lns: 0,
+            mip_submip_heuristic_effort: 0.8,
+            mip_degenerate_duals_quota: 0.0,
+            mip_lns_node_quot: 0.0,
             mip_node_sepa_maxbounddist: 1.0,
             mip_node_sepa_freq: 1,
             mip_node_sepa_pool_only: false,
             mip_node_sepa_max_rounds: 0,
+            mip_node_sepa_stall_rounds: 0,
+            mip_node_sepa_stall_gap: 0.0,
+            mip_node_sepa_cap_depth: 0,
+            mip_node_sepa_cap_bounddist: 0.0,
             mip_node_install_basis: false,
             mip_node_rounding: 0,
             mip_node_rounding_polish: false,
+            mip_relax_fix: false,
+            mip_relax_fix_index: 1,
+            mip_relax_fix_window: 0,
+            mip_relax_fix_overlap: 0,
+            mip_relax_fix_time_frac: 0.25,
+            mip_relax_fix_future: 0,
             mip_heuristic_run_oneopt: false,
             mip_heuristic_run_crossover: false,
             mip_heuristic_run_fpr: false,
@@ -1046,6 +1188,38 @@ impl Default for HighsOptions {
             mip_orbitope_root_fix: true,
             mip_orbitope_full_fix: false,
             mip_shift_and_propagate: false,
+            mip_prod_ls: false,
+            mip_assign_ls: true,
+            mip_assign_ls_construct: true,
+            mip_assign_ls_penalty: true,
+            mip_assign_ls_eject: true,
+            mip_assign_ls_empty: false,
+            mip_assign_ls_ruin: true,
+            mip_route_ls: true,
+            mip_route_ls_work: 3e8,
+            mip_route_ls_inter: true,
+            mip_route_ls_rerun: false,
+            mip_class_heur_first: true,
+            mip_class_heur_skip_fj: false,
+            mip_route_ls_orig: true,
+            mip_fcnd_ls: true,
+            mip_fcnd_ls_work: 1e6,
+            mip_fcnd_ls_memory: false,
+            mip_fcnd_ls_capscale: false,
+            mip_fcnd_ls_polish: false,
+            mip_fcnd_ls_relbudget: false,
+            mip_fcnd_ls_skip_nh: false,
+            mip_fcnd_ls_cold: true,
+            mip_cover_ls: true,
+            mip_cover_ls_work: 5e8,
+            mip_cover_ls_lagr: true,
+            mip_cover_ls_wls: false,
+            mip_cover_ls_kernel: true,
+            mip_cover_ls_stall: true,
+            mip_cover_ls_kernel_pay: true,
+            mip_cover_ls_sub_probing_off: true,
+            mip_cover_ls_negcost: true,
+            mip_cover_ls_pre: true,
             mip_proximity: false,
             mip_improve_early: false,
             mip_primal_stall: false,
@@ -1064,6 +1238,7 @@ impl Default for HighsOptions {
             mip_first_inc_root: false,
             mip_lattice_kernel: true,
             mip_presolve_probing_cap: false,
+            mip_presolve_probing_off: false,
             mip_presolve_domcol_full: false,
             mip_presolve_probing_useless: 0,
             mip_conflict_off_mask: 0,
@@ -1111,6 +1286,7 @@ impl Default for HighsOptions {
             lp_ipx_no_drop: false,
             lp_ipx_soft_drop: true,
             presolve_dep_eq_fixed_budget: false,
+            presolve_cdouble_renorm: false,
             lp_dualize_auto: true,
             ipm_hipo_fast_blas: true,
             ipm_hipo_cache_perm: true,

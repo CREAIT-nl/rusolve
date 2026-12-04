@@ -8,7 +8,7 @@ The `Highs` driver and everything around it: model and solution types, the optio
 - Options: `highs_options.rs` (the `HighsOptions` struct and defaults) and `highs_option_records.rs` (the registry: name, range, default, source, `affects`, `tunable`).
 - Interface and modification: `highs_interface_*.rs`, `highs_lp_modify.rs`, `highs_modify_api.rs`, `highs_pass_model_raw.rs`, `highs_set_solution.rs`.
 - Analysis: `highs_iis/`, `highs_ranging/`, `highs_rays.rs`, `highs_ill_conditioning/`, `highs_elasticity.rs`, `highs_multi_objective.rs`, `highs_qp.rs`.
-- Glue: `highs_presolve.rs`, `highs_postsolve.rs`, `highs_decompose.rs`, `highs_lp_concurrent.rs`, `highs_lp_fold.rs`.
+- Glue: `highs_presolve.rs`, `highs_postsolve.rs`, `highs_decompose.rs`, `highs_lp_concurrent.rs`, `highs_lp_fold.rs`, `highs_relax_fix.rs` (the `mip_relax_fix` start heuristic; not ported, see `docs/design/relax-fix.md`).
 
 ## HiGHS files mirrored
 `lp_data/Highs.cpp`, `HighsInterface.cpp`, `HighsLpUtils.cpp`, `HighsOptions.*`, `HighsInfo.*`, `HighsSolution.cpp`, `HighsIis.cpp`, `HighsRanging.cpp`, `HConst.h`, `HStruct.h`. Table: `docs/agent/codemap.md`.

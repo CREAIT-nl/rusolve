@@ -425,7 +425,7 @@ Release a model handle and its solver state.
 
 ## Options
 
-342 options from `rusolve options --json` (the HiGHS option registry; set them with `--opt key=value`, `--options-file`, or the MCP `solve` tool's `options` map). `affects` says whether an option can change the search (`search`), only a tolerance (`tolerance`), only runtime behaviour (`runtime`) or only output (`output`). Run `rusolve options --json --non-default` to see what a run changed.
+396 options from `rusolve options --json` (the HiGHS option registry; set them with `--opt key=value`, `--options-file`, or the MCP `solve` tool's `options` map). `affects` says whether an option can change the search (`search`), only a tolerance (`tolerance`), only runtime behaviour (`runtime`) or only output (`output`). Run `rusolve options --json --non-default` to see what a run changed.
 
 | option | type | default | range | affects | tunable | description |
 |---|---|---|---|---|---|---|
@@ -574,22 +574,45 @@ Release a model handle and its solver state.
 | `mip_allow_cut_separation_at_nodes` | bool | true |  | search | yes | Whether cut separation at nodes other than the root node is permitted |
 | `mip_allow_restart` | bool | true |  | search | yes | Whether MIP restart is permitted |
 | `mip_alns` | bool | false |  | search | yes | Flag. Bandit-scheduled LNS over RENS, RINS, mutation and crossover sub-MIPs on a work budget (Hendel 2022; SCIP heur_alns.c); default-off lever |
+| `mip_assign_ls` | bool | true |  | search | yes | Default-on lever. Local search for models with assignment structure (items choosing one option, capacity rows, bin binaries); acts only on models passing its gate; reuses mip_prod_ls |
+| `mip_assign_ls_construct` | bool | true |  | search | yes | Assignment local search builds a start point by regret greedy when there is no incumbent; reruns once a root LP solution exists (with mip_prod_ls or mip_assign_ls) |
+| `mip_assign_ls_eject` | bool | true |  | search | yes | Assignment local search tries ejection chains for shifts blocked by a capacity row (with mip_prod_ls or mip_assign_ls) |
+| `mip_assign_ls_empty` | bool | false |  | search | yes | Default-off lever. Assignment local search perturbs by emptying the least-filled open bin or facility (with mip_prod_ls or mip_assign_ls) |
+| `mip_assign_ls_penalty` | bool | true |  | search | yes | Assignment local search makes capacity rows soft with adaptive penalty weights; only feasible points go to the MIP (with mip_prod_ls or mip_assign_ls) |
+| `mip_assign_ls_ruin` | bool | true |  | search | yes | Assignment local search perturbs by ruining a block of related items and recreating it by regret insertion (with mip_prod_ls or mip_assign_ls) |
+| `mip_branch_oracle_file` | string |  |  | search |  | Research harness: file of recorded branching decisions (paths in original columns) to replay, or column priorities; empty = off |
+| `mip_branch_oracle_log` | string |  |  | output |  | With mip_branch_oracle_file set: append one line per main-search branching (path found, outcome, chosen column) to this file |
 | `mip_cdcl_dive` | bool | false |  | search | yes | Default-off lever. LP-free conflict-driven DFS with Luby restarts as a primal heuristic (pre-root and after the root) on pure-integer models; for feasibility-type trees |
 | `mip_cdcl_uip` | bool | false |  | search | yes | Default-off lever. CDCL dive on a first-UIP, two-watched-literal engine, pure-binary models |
 | `mip_cdouble_act_contrib` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3184, Upgrade activity contributions to HighsCDouble |
 | `mip_cdouble_proofs` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3223, Fix traininstance6 bug (closes #2874) |
 | `mip_child_selection` | HighsInt | 8 | [-1, 8] | search | yes | Default 8. Main-search dive child rule: 0 up, 1 down, 2 root solution, 3 objective, 4 random, 5 best cost, 6 worst cost, 7 disjunction, 8 hybrid (HiGHS sub-MIP rule); -1 = HiGHS |
 | `mip_child_selection_switch_gap` | double | 0.02 | [0.0, inf] | search | yes | Default 0.02. With mip_child_selection set: use the HiGHS root-solution child rule once the relative gap is at or below this value; 0 = never switch |
+| `mip_class_heur_first` | bool | true |  | search | yes | Default-on lever. Run the class heuristics (routing, fixed-charge, covering; each if its own lever is on) before feasibility jump, right after the trivial heuristics |
+| `mip_class_heur_skip_fj` | bool | false |  | search | yes | Default-off lever. With mip_class_heur_first: skip feasibility jump when a class heuristic improved the incumbent |
 | `mip_clique_normalise` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3286, Enhance clique extraction (clique-row normalisation) |
 | `mip_coef_change_impl_bounds` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3318, implied-bound bookkeeping on coefficient change (matrixNonZeroChanged, link/unlink/addToMatrix) |
 | `mip_conflict_off_mask` | HighsInt | 0 | [0, 63] | search |  | Ablation lever. Bits: 1 tree and untagged (strong branching, sub-MIPs), 2 heur, 4/8 inf/bound-LP pool part only, 16 degen, 32 cut-pool cuts incl. heur calls |
 | `mip_conflict_resolution` | bool | false |  | search | yes | Generalized-resolution conflict analysis (SCIP 11.0.0 conflict_resolution.c) behind this default-off lever |
 | `mip_conflict_resolution_tree_only` | bool | false |  | search | yes | Flag. With mip_conflict_resolution: skip the generalized-resolution step before the first node is counted (root dives, sub-MIP roots); default-off lever |
 | `mip_cont_prop_improve` | double | 0.05 | [1e-06, 1.0] | search | yes | Relative range gain propagation needs to accept a continuous bound (HiGHS 0.3, SCIP 0.05); default 0.05, lower helps big-M scheduling |
+| `mip_cover_ls` | bool | true |  | search | yes | Default-on lever. Set covering and set partitioning heuristic (binary columns, 0/1 cover, partition and packing rows): greedy with redundant-column removal, once before the root |
+| `mip_cover_ls_kernel` | bool | true |  | search | yes | Default-on lever. With mip_cover_ls: kernel search (kernel from the LP relaxation, buckets, restricted sub-MIPs with a cutoff) |
+| `mip_cover_ls_kernel_pay` | bool | true |  | search | yes | Default-on lever. With mip_cover_ls_kernel: run its sub-MIPs only with no incumbent or one above twice the lower bound (Lagrangian before the LP, then LP; checked again after each round) |
+| `mip_cover_ls_lagr` | bool | true |  | search | yes | Default-on lever. With mip_cover_ls: Lagrangian heuristic (core problem, subgradient optimisation, Lagrangian-cost greedy, column fixing, refinement) |
+| `mip_cover_ls_negcost` | bool | true |  | search | yes | Default-on lever. With mip_cover_ls: fix a negative-cost free column that only cover rows hold at one instead of declining the model |
+| `mip_cover_ls_pre` | bool | true |  | search | yes | Default-on lever. With mip_cover_ls: run its greedy (and lagr, if on) on the original model before presolve, under its work budget, and give the point to the solver as a start |
+| `mip_cover_ls_stall` | bool | true |  | search | yes | Default-on lever. With mip_cover_ls: each method gets its own share of the work and stops on a stall rule, so kernel search runs too |
+| `mip_cover_ls_sub_probing_off` | bool | true |  | search | yes | Default-on lever. With mip_cover_ls_kernel: its restricted sub-MIPs skip presolve probing, which on dense partition rows can cost more than their time share |
+| `mip_cover_ls_wls` | bool | false |  | search | yes | Default-off lever. With mip_cover_ls: weighting local search (penalty weights on violated rows, flip moves on a neighbour list) |
+| `mip_cover_ls_work` | double | 500000000.0 | [0.0, 10000000000000.0] | search | yes | Work budget of mip_cover_ls in elementary operations (matrix entries read or updated); it also stops at 30% of the remaining time |
+| `mip_cp_sched_start` | bool | true |  | search |  | CP scheduling models on the MIP linearization: build a schedule with a list-scheduling and tabu heuristic and install it as the MIP start (see docs/design/cp-model.md); default-on lever |
+| `mip_cp_sched_start_time` | double | 1.0 | [0.0, 3600.0] | search |  | Seconds the mip_cp_sched_start heuristic may run, never more than a tenth of time_limit; docs/design/cp-model.md |
 | `mip_cut_selection_hybrid` | bool | false |  | search | yes | SCIP 11.0.0 hybrid cut selection (cutsel_hybrid.c + sepastore apply) behind this default-off lever |
 | `mip_cutoff_bigm` | bool | false |  | search | yes | Default-off lever. Restart when the incumbent cutoff lets presolve tighten big-M coefficients (Savelsbergh coefficient tightening on cutoff-propagated bounds) |
 | `mip_debug_solution_file` | string |  |  | output |  | Solution file for debug solution of the MIP solver |
 | `mip_decompose` | bool | false |  | search | yes | Default-off lever. Solve the connected components of a MIP as separate MIPs |
+| `mip_degenerate_duals_quota` | double | 0.0 | [0.0, inf] | search | yes | Default-off. Caps degenerate-dual BTRANs per LP relaxation at this many per simplex iteration plus one per row. 0 = no cap (HiGHS) |
 | `mip_detect_symmetry` | bool | true |  | search | yes | Whether MIP symmetry should be detected |
 | `mip_dff_separator` | bool | false |  | search | yes | Separate Fekete-Schepers dual-feasible-function rows sum f(a/b) x <= y of activation knapsacks sum a x <= b y at the violated LP point; default-off lever |
 | `mip_dfs_node_limit` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3445, Limit nodes in the RENS/RINS depth-first search |
@@ -597,6 +620,14 @@ Release a model handle and its solver state.
 | `mip_dual_side_lost` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3332, Reset row-dual implied bounds when the dual side is lost |
 | `mip_dual_subst_limits` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3404, Early stop for dual substitution, row size limit |
 | `mip_engine` | string | highs |  | search |  | Engine for a MIP: "highs" (the port) or "cpsat" (Google OR-Tools CP-SAT; needs a build with the cpsat feature, every column integer with finite bounds and integral rows) |
+| `mip_fcnd_ls` | bool | true |  | search | yes | Default-on lever. Fixed-charge heuristic (network design, facility location): dynamic slope scaling on the flow LP with the binaries fixed, once before the root |
+| `mip_fcnd_ls_capscale` | bool | false |  | search | yes | Default-off lever. With mip_fcnd_ls: capacity scaling of the design capacities on the flow LP |
+| `mip_fcnd_ls_cold` | bool | true |  | search | yes | Default-on lever. With mip_fcnd_ls: solve every flow LP from scratch with the dual simplex, not warm from the last basis, so the work budget reaches more slope-scaling LPs |
+| `mip_fcnd_ls_memory` | bool | false |  | search | yes | Default-off lever. With mip_fcnd_ls: slope scaling with Lagrangean perturbation and long-term memory after the plain slope scaling |
+| `mip_fcnd_ls_polish` | bool | false |  | search | yes | Default-off lever. With mip_fcnd_ls: a restricted MIP over the designs open in the best patterns found |
+| `mip_fcnd_ls_relbudget` | bool | false |  | search | yes | Default-off lever. With mip_fcnd_ls: also stop the slope scaling once it has spent 30 times the work of its first flow LP, so the stop scales with the model; the absolute work cap stays |
+| `mip_fcnd_ls_skip_nh` | bool | false |  | search | yes | Default-off lever. With mip_fcnd_ls: do not run mip_netdesign_heur on a model mip_fcnd_ls admitted and found a point for |
+| `mip_fcnd_ls_work` | double | 1000000.0 | [0.0, 1000000000000.0] | search | yes | Work budget of mip_fcnd_ls in simplex iterations of its flow LPs, cut on large models by a cap from the time limit and the model size; it also stops at 30% of the remaining time |
 | `mip_feasibility_tolerance` | double | 1e-06 | [1e-10, inf] | tolerance | yes | MIP integrality tolerance |
 | `mip_first_inc` | bool | false |  | search | yes | Default-off lever. Without an incumbent after the pre-root Feasibility Jump, run the native FJ and then the FPR and Local-MIP presolve heuristics before the root LP |
 | `mip_first_inc_root` | bool | false |  | search | yes | Default-off lever. Without an incumbent after the first root LP and its rounding heuristics (before the cut loop), run the native FJ and then the FPR and Local-MIP presolve heuristics |
@@ -628,6 +659,7 @@ Release a model handle and its solver state.
 | `mip_lattice` | bool | true |  | search | yes | Flag. Small pure general-integer MIPs whose columns LLL shortens a lot: solve in lattice coordinates x = x0 + U y |
 | `mip_lattice_kernel` | bool | true |  | search | yes | Flag. Small equality-knapsack MIPs with integral data (market split): solve in the Aardal-Hurkens-Lenstra kernel-lattice coordinates x = x0 + Q y |
 | `mip_lifting_for_probing` | HighsInt | -1 | [-1, 2147483647] | search | yes | Level of lifting for probing that is used |
+| `mip_lns_node_quot` | double | 0.0 | [0.0, 10.0] | search | yes | Node budget of tree RINS/RENS sub-MIPs as this share of the tree nodes, as SCIP heur_rins.c nodesquot; skipped below 50, at most 5000; 0 = off (HiGHS); default-off lever |
 | `mip_local_branching` | bool | false |  | search | yes | Default-off lever. Local branching (Fischetti-Lodi 2003): sub-MIP with the original objective inside a Hamming ball around the incumbent, radius adapted on the outcome |
 | `mip_lp_age_limit` | HighsInt | 10 | [0, 32767] | search | yes | Maximal age of dynamic LP rows before they are removed from the LP relaxation in the MIP solver |
 | `mip_lp_keep_dse_weights` | HighsInt | 0 | [0, 2] | search | yes | MIP LP relaxations keep dual steepest-edge weights across basis restores and cut changes: 0 off, 1 from the last solve, 2 also stored with each search basis; default-off lever |
@@ -644,6 +676,7 @@ Release a model handle and its solver state.
 | `mip_max_start_nodes` | HighsInt | 500 | [0, 2147483647] | search | yes | MIP solver max number of nodes when completing a partial MIP start |
 | `mip_min_cliquetable_entries_for_parallelism` | HighsInt | 100000 | [0, 2147483647] | search | yes | Minimal number of entries in the MIP solver cliquetable before neighbourhood queries of the conflict graph use parallel processing |
 | `mip_min_logging_interval` | double | 5.0 | [0.0, inf] | search | yes | MIP minimum logging interval |
+| `mip_modk_sepa_off` | bool | false |  | search |  | Measurement switch, a default-off lever. The mod-k separator is left out of the separator list, in the main MIP and its sub-MIPs; the other separators are unchanged |
 | `mip_netdesign_cutset` | bool | false |  | search | yes | Cut-set + MIR cuts for network design, greedy node sets (Bienstock 1998, Atamturk 2002) |
 | `mip_netdesign_heur` | bool | true |  | search | yes | Slope scaling primal heuristic for fixed-charge network design (Crainic, Gendron, Hernu 2004), once at the root |
 | `mip_netdesign_sepa` | bool | true |  | search | yes | Strong linking cuts x <= min(d,u) y on capacity rows; each commodity is checked (cost >= 0, lower 0, network columns, monotone side rows) and skipped when the check fails |
@@ -654,10 +687,15 @@ Release a model handle and its solver state.
 | `mip_node_install_basis` | bool | false |  | search | yes | A node taken from the queue starts its LP from its parent's stored basis, cut rows matched by identity (SCIP restores the LP state of the node's fork); default-off lever |
 | `mip_node_rounding` | HighsInt | 0 | [0, 1000000] | search | yes | Every k-th dive node, round its LP solution (lock rounding, activity-aware rounding, shifting repair; no LP solve) and try it as an incumbent; 0 = off (HiGHS); default-off lever |
 | `mip_node_rounding_polish` | bool | false |  | search | yes | With mip_node_rounding, improve each found point by 1-opt (single columns moved toward a lower objective, rows kept feasible) before trying it; default-off lever |
+| `mip_node_sepa_cap_bounddist` | double | 0.0 | [0.0, 1.0] | search | yes | mip_node_sepa_max_rounds applies only at tree nodes whose bound distance (as in mip_node_sepa_maxbounddist) is at least this; 0 = at every node |
+| `mip_node_sepa_cap_depth` | HighsInt | 0 | [0, 1000000] | search | yes | mip_node_sepa_max_rounds applies only at tree nodes of at least this depth; 0 = at every node |
 | `mip_node_sepa_freq` | HighsInt | 1 | [1, 1000000] | search | yes | Separate cuts at a tree node only if its depth is a multiple of this, as SCIP's separator freq; 1 = every node (HiGHS) |
 | `mip_node_sepa_max_rounds` | HighsInt | 0 | [0, 1000000] | search | yes | At most this many cut separation rounds at a tree node, as SCIP's separating/maxrounds; 0 = no limit (HiGHS) |
 | `mip_node_sepa_maxbounddist` | double | 1.0 | [0.0, 1.0] | search | yes | Separate cuts at a tree node only if (node bound - global bound) <= this fraction of (cutoff - global bound), as SCIP's separator maxbounddist; 1 = every node (HiGHS) |
 | `mip_node_sepa_pool_only` | bool | false |  | search | yes | At tree nodes that mip_node_sepa_maxbounddist or mip_node_sepa_freq exclude, still add violated cut-pool cuts (no separators run); default-off lever |
+| `mip_node_sepa_stall_gap` | double | 0.0 | [0.0, 1.0] | search | yes | With mip_node_sepa_stall_rounds, a round makes objective progress only if it closes more than this share of the node's gap (cutoff - LP objective); 0 = SCIP's relative objective change of 1e-4 |
+| `mip_node_sepa_stall_rounds` | HighsInt | 0 | [0, 1000000] | search | yes | Stop cut separation at a tree node after this many consecutive rounds without objective or integrality progress, as SCIP's separating/maxstallrounds; 0 = off (HiGHS) |
+| `mip_node_trace_file` | string |  |  | output |  | Research harness: write one line per main-search node (fate, LP bound and iterations, component times, branching scores) to this file; empty = off |
 | `mip_orbitope_full_fix` | bool | false |  | search | yes | Default-off lever. At the root, apply lexicographic orbitopal fixing (Kaibel-Peinhardt-Pfetsch 2011) over all rows of every non-packing full orbitope |
 | `mip_orbitope_root_fix` | bool | true |  | search | yes | Flag. Fix the staircase of packing orbitopes at the root after the first fractional LP (when large enough); disjoint dynamic symmetries stay |
 | `mip_path_same_bds` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3179, Same bound types in path-mixing transform |
@@ -673,10 +711,12 @@ Release a model handle and its solver state.
 | `mip_presolve_eq_subst` | bool | false |  | search | yes | Default-off lever. Presolve substitutes a unit-coefficient integer column out of a short integer equation and adds its non-implied bounds as one row |
 | `mip_presolve_exact_strengthen` | bool | false |  | search | yes | Flag. Presolve coefficient strengthening writes the new coefficient exactly, not via a rounded delta that cancels on a big-M and can cut off the optimum; on in recommended; lever |
 | `mip_presolve_probing_cap` | bool | false |  | search | yes | Default-off lever. MIP presolve stops probing after 10000 probed binaries instead of the HiGHS contingent |
+| `mip_presolve_probing_off` | bool | false |  | search |  | Measurement switch, a default-off lever. MIP presolve skips its probing step: no clique extraction from rows, no probing on binaries, in the main MIP, its restarts and sub-MIPs |
 | `mip_presolve_probing_useless` | HighsInt | 0 | [0, 2147483647] | search | yes | Presolve probing stops after this many successive probes with no deletion and no new clique (SCIP probing maxuseless); 0 = off; default-off lever |
 | `mip_presolve_row_append` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3218, FMPresolve5-peripheral (row/col append infrastructure) |
 | `mip_presolve_xor_gf2` | bool | true |  | search | yes | Flag. Presolve solves parity (XOR) rows over GF(2) by Gaussian elimination, fixing forced binaries |
 | `mip_primal_stall` | bool | false |  | search | yes | Default-off lever. Stall-triggered proximity search: a proximity sub-MIP around the incumbent once neither the incumbent nor the dual bound has moved for a share of the search work |
+| `mip_prod_ls` | bool | false |  | search | yes | Default-off lever. Local search over the binaries of a model whose other columns are linearised products of binaries (x <= y_a, x <= y_b); runs around the root and on new incumbents |
 | `mip_proximity` | bool | false |  | search | yes | Default-off lever. Proximity search (Fischetti-Monaci 2014): sub-MIP minimising the Hamming distance to the incumbent under an objective cutoff row, after a new incumbent has aged |
 | `mip_pscost_minreliable` | HighsInt | 8 | [0, 2147483647] | search | yes | Minimal number of observations before MIP solver pseudo costs are considered reliable |
 | `mip_pscost_variance_tol` | double | 0.0 | [0.0, 10.0] | search | yes | Pseudocost reliability from sample variance (Hendel 2015): 95% CI half-width within this fraction of the mean; 0 = HiGHS count rule |
@@ -686,18 +726,31 @@ Release a model handle and its solver state.
 | `mip_reduced_stack_fast` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3336, dive limit 10000 |
 | `mip_redundant_vbd` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3177, Handling of redundant variable bounds |
 | `mip_rel_gap` | double | 0.0001 | [0.0, inf] | tolerance | yes | Tolerance on relative gap, ub-lb/ub, to determine whether optimality has been reached for a MIP instance |
+| `mip_relax_fix` | bool | false |  | search | yes | Relax-and-fix start for MIPs with a time axis; a column's period is a numeric token of its name (docs/design/relax-fix.md); default-off lever |
+| `mip_relax_fix_future` | HighsInt | 0 | [0, 1] | search | yes | With mip_relax_fix, 1 = the columns of future windows and every row that touches one are dropped from each sub-problem, 0 = kept relaxed; lever |
+| `mip_relax_fix_index` | HighsInt | 1 | [1, 16] | search |  | With mip_relax_fix, which numeric token of a column name, counted from the end, is its period; 1 = the last; lever |
+| `mip_relax_fix_overlap` | HighsInt | 0 | [0, 1000000] | search | yes | With mip_relax_fix, periods that consecutive windows share; lever |
+| `mip_relax_fix_time_frac` | double | 0.25 | [0.0, 1.0] | search | yes | With mip_relax_fix, the share of time_limit the heuristic may use; lever |
+| `mip_relax_fix_window` | HighsInt | 0 | [0, 1000000] | search | yes | With mip_relax_fix, periods per window; 0 = automatic; lever |
 | `mip_rens_min_fixing_rate` | double | 0.0 | [0.0, 1.0] | search | yes | RENS solves no sub-MIP when it fixed less than this share of the integer columns (SCIP RENS minfixingrate 0.5, Berthold 2014); 0 = off |
 | `mip_report_level` | HighsInt | 1 | [0, 2] | search | yes | MIP solver reporting level |
 | `mip_root_bound_stall` | bool | true |  | search | yes | Flag. Default on. Stop root cut separation after 5 rounds with an unchanged root bound once an incumbent exists within 2% of it, so RENS and sub-MIP run sooner |
 | `mip_root_lp_concurrent` | bool | false |  | search | yes | Default-off lever. Race the root LP between dual simplex and IPM with crossover on two threads (needs threads >= 2); the first optimal basis wins (Bixby 2002) |
 | `mip_root_presolve_only` | bool | false |  | search | yes | Whether MIP presolve is only applied at the root node |
 | `mip_root_stall_scip` | bool | false |  | search | yes | Default-off lever. Root cut loop stops after 10 stalled separation rounds (SCIP separating/maxstallroundsroot) instead of 3 |
+| `mip_route_ls` | bool | true |  | search | yes | Default-on lever. Routing heuristic for VRP and TSP models (degree rows, MTZ-type load, position or time rows): savings start, then SISR, once before the root; declined models are untouched |
+| `mip_route_ls_inter` | bool | true |  | search | yes | Default-on lever. With mip_route_ls: inter-route local search (relocate, swap, 2-opt*, SWAP*) on granular neighbourhoods, on every new best routing solution |
+| `mip_route_ls_orig` | bool | true |  | search | yes | Default-on lever. With mip_route_ls: when presolve hides the routing form, read the original model and map its solutions through presolve |
+| `mip_route_ls_rerun` | bool | false |  | search | yes | Default-off lever. With mip_route_ls: rerun the routing search from new MIP incumbents found after the first run |
+| `mip_route_ls_work` | double | 300000000.0 | [0.0, 1000000000000.0] | search | yes | Work budget of mip_route_ls in inner-loop steps (insertion positions and route propagation steps); it also stops at half the remaining time |
 | `mip_sb_budget_pre_restart` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3213, Reduce strong branching budget before two restarts |
 | `mip_search_simulate_concurrency` | bool | false |  | search | yes | Simulate MIP search concurrency on a single thread |
 | `mip_shift_and_propagate` | bool | false |  | search | yes | Default-off lever. Pre-root Shift-and-Propagate primal heuristic, only without an incumbent |
 | `mip_skip_analytic_centre` | bool | false |  | search | yes | Skip the analytic centre IPM solve at the MIP root (Gondzio 1996 centre; HiGHS runs it on a spare thread); frees the single-thread root of huge models; default-off lever |
 | `mip_strengthen_cover_guard` | bool | false |  | search | yes | Flag. Exit the 1.16.0 strengthenInequalities cover loop when slackupper < 0 (HiGHS asserts it) or the step is not positive, where it can loop forever; on in recommended; lever |
 | `mip_strengthen_small_contrib` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3468, Small contributions in strengthenInequalities |
+| `mip_submip_heuristic_effort` | double | 0.8 | [0.0, 1.0] | search | yes | Heuristic effort of a sub-MIP started by RINS, RENS or root reduced-cost fixing; HiGHS hard-codes 0.8, SCIP sets the heuristics of a sub-SCIP to fast; default-off lever at 0.8 |
+| `mip_submip_nested_lns` | HighsInt | 0 | [0, 2] | search | yes | Which sub-MIP heuristics (RINS, RENS, root reduced cost) a sub-MIP may start: 0 = all (HiGHS), 1 = only at its root, 2 = none (SCIP SCIPsetSubscipsOff); default-off lever |
 | `mip_sym_hash64` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3535, add-symmetry-timelimit (u64 vertex hashes, detection time limit) |
 | `mip_symmetry_dynamic` | bool | false |  | search | yes | SCIP 11.0.0 dynamic symmetry handling (orbitopal reduction + LexRed, propagating/symmetry/usedynamicprop) behind this default-off lever |
 | `mip_tableau_loosen` | bool | false |  | search | yes | Tableau separator without HiGHS weight-range 1e4, density and row-length caps, latched off after 2 stalled calls; 30n20b8 root 130 to 151, hurts neos-911970/abz6; default-off lever |
@@ -726,6 +779,7 @@ Release a model handle and its solver state.
 | `pdlp_scaling_mode` | HighsInt | 5 | [0, 7] | search | yes | Scaling mode for PDLP solver (default = 5): 1 => Ruiz; 2 => L2; 4 => PC |
 | `pdlp_step_size_strategy` | HighsInt | 1 | [0, 3] | search | yes | Step size strategy for PDLP solver: 0 => fixed; 1 => adaptive; 2 => Malitsky-Pock; 3 => PID |
 | `presolve` | string | choose |  | search | yes | Presolve: "off", "choose" or "on" |
+| `presolve_cdouble_renorm` | bool | false |  | search | yes | Ported behind this default-off lever: HiGHS #3687, HighsCDouble division renormalises its operands (every division of the solve) and the strengthenInequalities time check runs every 100 rows |
 | `presolve_dep_eq_fixed_budget` | bool | false |  | search | yes | Default-off lever. The dependent-equations search of presolve gets its fixed 100 s cap instead of 1 % of time_limit, so presolve does not change with the time limit |
 | `presolve_fm_obj_reformulation` | bool | false |  | search | yes | Fourier-Motzkin objective reformulation |
 | `presolve_mode` | HighsInt | 0 | [0, 3] | search | yes | Presolve mode 0 => default; 1 => initial sweep; 2 => light; 3 => full |

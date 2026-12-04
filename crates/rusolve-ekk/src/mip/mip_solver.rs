@@ -77,6 +77,9 @@ pub struct HighsMipSolver {
     /// started; the LP-iteration limit of SCIP's proximity sub-MIP, in work units.
     /// `None` outside the proximity sub-MIP.
     pub work_limit: Option<u64>,
+    /// rusolve: `work_limit` stops the search only once it holds an incumbent (the sub-solves of
+    /// `mip_relax_fix`, which need a point).
+    pub work_limit_needs_solution: bool,
     /// mip_proximity: the work ledger and stall clock that survive MIP restarts
     pub(crate) prox: crate::mip::scip_heuristics::proximity::ProxLedger,
     /// C++ `const HighsCliqueTable* clqtableinit` (sub-MIPs): points at the parent's
@@ -102,10 +105,21 @@ pub struct HighsMipSolver {
     pub profiling_: HighsProfiling,
     /// reporting-only per-phase statistics (`mip_stats.rs`); the search never reads it.
     pub stats_: crate::mip::mip_stats::MipRunStats,
+    /// mip_route_ls_rerun: the best routing solution found so far (read by the search, unlike
+    /// `stats_`).
+    pub(crate) routels: crate::mip::route_ls::RerunState,
+    /// mip_cover_ls_pre: the point the covering heuristic found on the original model before
+    /// presolve, waiting to be checked against the presolved model and set as the start
+    /// (`mip/cover_ls/pre.rs`; read by the search, unlike `stats_`).
+    pub(crate) coverls_pre_point: Option<Vec<f64>>,
 }
 
 /// Conflict budget of one `mip_cdcl_dive` run.
 const CDCL_DIVE_CONFLICTS: u64 = 50_000;
+
+/// rusolve `mip_lns_node_quot`: SCIP heur_rins.c `minnodes`, the smallest node budget worth a
+/// sub-MIP.
+const LNS_MIN_NODES: i64 = 50;
 
 impl HighsMipSolver {
     /// HiGHS: HighsMipSolver.cpp::HighsMipSolver::HighsMipSolver (lines 31-70)
@@ -135,6 +149,7 @@ impl HighsMipSolver {
             rootbasis: None,
             pscostinit: None,
             work_limit: None,
+            work_limit_needs_solution: false,
             prox: Default::default(),
             clqtableinit: None,
             implicinit: None,
@@ -282,13 +297,16 @@ impl HighsMipSolver {
     /// PORT NOTE: the C++ lambdas are private methods (`run_*`) taking the worker index
     /// (`usize`) and the [`RunState`] of the restart iteration. `goto restart` is
     /// `continue 'restart`: every per-restart local is declared inside the loop body.
-    /// Only the presolve/solve/postsolve clocks are live (`profiling_.mip_()` is false, so the
-    /// timing logs stay silent), and the C++ `assert` calls are omitted (the oracle is NDEBUG).
+    /// The profiling clocks are recorded always (reporting only, `mip_timer.rs`), while
+    /// `profiling_.mip_()` is false, so the timing logs stay silent. The C++ `assert` calls are
+    /// omitted (the oracle is NDEBUG).
     pub fn run(&mut self) {
         self.modelstatus_ = HighsModelStatus::kNotset;
         self.max_submip_level = std::cmp::max(self.submip_level, self.max_submip_level);
         // Start the timer local to HighsMipSolver
         self.timer_.start();
+        // reporting only: the profiling clocks record on this thread (mip_timer.rs)
+        self.profiling_.bind_thread();
         // reporting-only.
         // Per-solve counters: this solve's scope (or the enclosing solve's, for a sub-MIP).
         let work_scope = crate::work::SolveScope::enter();
@@ -303,17 +321,36 @@ impl HighsMipSolver {
             } else {
                 None
             };
+        // rusolve mip_node_trace_file (mip/node_trace.rs): reporting only
+        self.stats_.node_trace =
+            if !self.submip && !self.options_mip_.mip_node_trace_file.is_empty() {
+                crate::mip::node_trace::NodeTrace::open(&self.options_mip_.mip_node_trace_file)
+            } else {
+                None
+            };
+        if self.stats_.node_trace.is_some() {
+            crate::work::split_set(true); // reporting only: the LP time split of the node trace
+        }
 
         // mipdata_ = new HighsMipSolverData(*this); init(); runMipPresolve(...) (inline in C++)
         self.new_data();
+        // rusolve mip_cover_ls_pre (mip/cover_ls/pre.rs): off = no statement
+        crate::mip::cover_ls::pre::before_presolve(self);
         self.profiling_.start(kPresolveTime, false);
+        self.profiling_.start(kMipClockInit, false);
         self.init();
         // HIGHS_DEBUGSOL (mip_debug_solution_file): HighsMipSolver.cpp lines 117-121
         HighsDebugSol::activate(self);
         self.mipdata_.debug_solution.suspend();
+        self.profiling_.stop(kMipClockInit);
+        self.profiling_.start(kMipClockRunPresolve, false);
         self.run_mip_presolve_data(self.options_mip_.presolve_reduction_limit);
+        self.profiling_.stop(kMipClockRunPresolve);
         self.profiling_.stop(kPresolveTime);
         self.stats_.presolve_end_s = self.timer_.read(); // C5
+        self.stats_.probing_presolve_s = self.profiling_.read(kMipClockProbingPresolve);
+        // rusolve mip_cover_ls_pre (mip/cover_ls/pre.rs): no point without the lever
+        crate::mip::cover_ls::pre::after_presolve(self);
         if self.profiling_.mip_() && !self.submip {
             crate::highs_log_user!(
                 &self.options_mip_.log_options,
@@ -414,7 +451,9 @@ impl HighsMipSolver {
         // HIGHS_DEBUGSOL (mip_debug_solution_file): HighsMipSolver.cpp lines 153-155
         self.mipdata_.debug_solution.resume();
         self.profiling_.start(kSolveTime, false);
+        self.profiling_.start(kMipClockRunSetup, false);
         self.run_setup();
+        self.profiling_.stop(kMipClockRunSetup);
         self.stats_.setup_end_s = self.timer_.read(); // C5
         if self.profiling_.mip_() && !self.submip {
             crate::highs_log_user!(
@@ -449,7 +488,9 @@ impl HighsMipSolver {
                 }
 
                 // Apply the trivial heuristics
+                self.profiling_.start(kMipClockTrivialHeuristics, false);
                 let returned_model_status = self.trivial_heuristics();
+                self.profiling_.stop(kMipClockTrivialHeuristics);
                 if self.modelstatus_ == HighsModelStatus::kNotset
                     && returned_model_status == HighsModelStatus::kInfeasible
                 {
@@ -458,9 +499,16 @@ impl HighsMipSolver {
                     self.cleanup_solve();
                     return;
                 }
+                // rusolve mip_class_heur_first: the class heuristics before feasibility jump
+                let class_first = self.options_mip_.mip_class_heur_first && !self.submip;
+                let class_found = class_first && crate::mip::class_heur::run_first(self);
                 // Apply the feasibility jump heuristic (if enabled)
-                if self.options_mip_.mip_heuristic_run_feasibility_jump {
+                if self.options_mip_.mip_heuristic_run_feasibility_jump
+                    && !(class_found && self.options_mip_.mip_class_heur_skip_fj)
+                {
+                    self.profiling_.start(kMipClockFeasibilityJump, false);
                     let returned_model_status = self.feasibility_jump();
+                    self.profiling_.stop(kMipClockFeasibilityJump);
                     if self.modelstatus_ == HighsModelStatus::kNotset
                         && returned_model_status == HighsModelStatus::kInfeasible
                     {
@@ -482,6 +530,13 @@ impl HighsMipSolver {
                 if self.options_mip_.mip_shift_and_propagate && !self.submip {
                     crate::mip::scip_heuristics::shiftprop::shift_and_propagate(self);
                 }
+                // rusolve mip_route_ls, mip_fcnd_ls, mip_cover_ls (already run above with
+                // mip_class_heur_first)
+                if !class_first {
+                    crate::mip::class_heur::run_all(self);
+                }
+                // rusolve mip_prod_ls: polish the pre-root incumbent
+                crate::mip::prod_ls::prod_ls_if_new(self);
                 // rusolve mip_zero_obj_cdcl
                 self.cdcl_zero_obj();
                 // rusolve mip_cdcl_dive: LP-free conflict-driven DFS
@@ -513,9 +568,18 @@ impl HighsMipSolver {
                     );
                 }
                 let c5_root_start = self.timer_.read(); // C5
+                if self.stats_.root_start_s.is_none() {
+                    self.stats_.root_start_s = Some(c5_root_start);
+                }
+                self.profiling_.start(kMipClockEvaluateRootNode, false);
                 self.evaluate_root_node(0);
+                self.profiling_.stop(kMipClockEvaluateRootNode);
                 self.stats_.root_end_s = self.timer_.read();
                 self.stats_.root_node_s += self.stats_.root_end_s - c5_root_start;
+                // rusolve mip_route_ls_rerun: rerun the routing search from a new incumbent
+                crate::mip::route_ls::route_ls_if_new(self);
+                // rusolve mip_prod_ls: polish the incumbent the root heuristics found
+                crate::mip::prod_ls::prod_ls_if_new(self);
                 if self.terminate() {
                     self.modelstatus_ = self.termination_status();
                     self.cleanup_solve();
@@ -684,6 +748,8 @@ impl HighsMipSolver {
                     // rusolve mip_symmetry_dynamic: carry the branching path on the queue transfer
                     while self.mipdata_.workers[w].nodequeue.num_nodes() > 0 {
                         let node = self.mipdata_.workers[w].nodequeue.pop_best_node();
+                        // rusolve mip_node_trace_file: and the trace ids
+                        self.mipdata_.nodequeue.next_trace = node.trace;
                         // rusolve mip_node_install_basis: and the parent basis
                         if self.options_mip_.mip_symmetry_dynamic || node.basis.is_some() {
                             let _ = self.mipdata_.nodequeue.emplace_node_ext(
@@ -1288,7 +1354,22 @@ impl HighsMipSolver {
             NodeSepa::Skip
         };
         if gate == NodeSepa::Full {
+            let uncapped = self.node_sepa_uncapped(w);
+            if uncapped {
+                self.mipdata_.workers[w]
+                    .sepa_ptr_
+                    .as_mut()
+                    .unwrap()
+                    .uncapped = true;
+            }
             self.separate_at_node(w);
+            if uncapped {
+                self.mipdata_.workers[w]
+                    .sepa_ptr_
+                    .as_mut()
+                    .unwrap()
+                    .uncapped = false;
+            }
         } else if gate == NodeSepa::PoolOnly {
             self.mipdata_.workers[w]
                 .sepa_ptr_
@@ -1386,6 +1467,35 @@ impl HighsMipSolver {
         }
     }
 
+    /// rusolve mip_node_sepa_cap_depth / mip_node_sepa_cap_bounddist: whether the tree node of
+    /// worker `w` is exempt from the round cap `mip_node_sepa_max_rounds`. A node shallower
+    /// than the depth, or with a bound distance (defined as in `node_sepa_gate`) below the
+    /// threshold, gets the full HiGHS round loop; the bound rule spends the rounds on the
+    /// nodes that hold the global dual bound. Without an incumbent the bound rule exempts no
+    /// node. Both at 0 (the default): no node is exempt.
+    fn node_sepa_uncapped(&self, w: usize) -> bool {
+        let o = &self.options_mip_;
+        if o.mip_node_sepa_max_rounds <= 0
+            || (o.mip_node_sepa_cap_depth <= 0 && o.mip_node_sepa_cap_bounddist <= 0.0)
+        {
+            return false;
+        }
+        let search = self.run_worker_search(w);
+        if search.get_current_depth() < o.mip_node_sepa_cap_depth {
+            return true;
+        }
+        if o.mip_node_sepa_cap_bounddist > 0.0 {
+            let glb = self.mipdata_.lower_bound;
+            let cutoff = self.mipdata_.upper_limit;
+            let denom = cutoff - glb;
+            if cutoff < kHighsInf && denom > self.mipdata_.feastol {
+                let bounddist = (search.get_current_lower_bound() - glb) / denom;
+                return bounddist < o.mip_node_sepa_cap_bounddist;
+            }
+        }
+        false
+    }
+
     /// rusolve `mip_plunge_max_nodes`: the node limit of one plunge (HiGHS: `plungeLimit`, 100),
     /// lowered to the option value while `plunge_levers_active` holds. 0 = HiGHS.
     fn run_plunge_limit(&self, plunge_limit: HighsInt) -> HighsInt {
@@ -1468,6 +1578,8 @@ impl HighsMipSolver {
             *self.run_worker_search_mut(w).get_local_leaves() += 1;
             return RunHeuristicsOutcome::Pruned;
         }
+        // rusolve mip_node_trace_file (mip/node_trace.rs): reporting only
+        let tr_t = crate::mip::node_trace::tr_t0(self.run_worker_search(w).tr_on(self));
 
         let lp = self.mipdata_.workers[w].get_lp_relaxation();
         if self.mipdata_.incumbent.is_empty() {
@@ -1481,26 +1593,44 @@ impl HighsMipSolver {
                 h.randomized_rounding(self, w, &lpsol);
             });
         }
-        if self.mipdata_.incumbent.is_empty() {
-            if self.options_mip_.mip_heuristic_run_rens {
+        // rusolve mip_submip_nested_lns >= 1: a sub-MIP starts no RINS/RENS in its tree
+        // (SCIPsetSubscipsOff, see solve_sub_mip); mip_lns_node_quot: the SCIP node budget
+        // of the tree RINS/RENS sub-MIPs (`lns_tree_budget`).
+        let nested_off = self.submip && self.options_mip_.mip_submip_nested_lns >= 1;
+        let budget = self.lns_tree_budget();
+        if !nested_off && budget.is_none_or(|b| b >= LNS_MIN_NODES) {
+            let ub0 = self.mipdata_.upper_bound;
+            let nodes0 = self.mipdata_.lns_sub_nodes;
+            self.mipdata_.lns_node_cap = budget.unwrap_or(0);
+            if self.mipdata_.incumbent.is_empty() {
+                if self.options_mip_.mip_heuristic_run_rens {
+                    let lpsol = self.mipdata_.lps[lp]
+                        .get_lp_solver()
+                        .get_solution()
+                        .col_value
+                        .clone();
+                    detach!(self.mipdata_.heuristics, |h| {
+                        h.rens(self, w, &lpsol);
+                    });
+                }
+            } else if self.options_mip_.mip_heuristic_run_rins && !self.options_mip_.mip_alns {
                 let lpsol = self.mipdata_.lps[lp]
                     .get_lp_solver()
                     .get_solution()
                     .col_value
                     .clone();
                 detach!(self.mipdata_.heuristics, |h| {
-                    h.rens(self, w, &lpsol);
+                    h.rins(self, w, &lpsol);
                 });
             }
-        } else if self.options_mip_.mip_heuristic_run_rins && !self.options_mip_.mip_alns {
-            let lpsol = self.mipdata_.lps[lp]
-                .get_lp_solver()
-                .get_solution()
-                .col_value
-                .clone();
-            detach!(self.mipdata_.heuristics, |h| {
-                h.rins(self, w, &lpsol);
-            });
+            self.mipdata_.lns_node_cap = 0;
+            if budget.is_some() {
+                self.mipdata_.lns_calls += 1;
+                if self.mipdata_.upper_bound < ub0 {
+                    self.mipdata_.lns_best += 1;
+                }
+                self.mipdata_.lns_used_nodes += self.mipdata_.lns_sub_nodes - nodes0;
+            }
         }
 
         // rusolve mip_guided_dive (SCIP heur_guideddiving.c, freq 10 offset 7): dive toward the incumbent
@@ -1513,7 +1643,37 @@ impl HighsMipSolver {
             });
         }
 
+        // rusolve mip_route_ls_rerun: rerun the routing search from a new incumbent
+        crate::mip::route_ls::route_ls_if_new(self);
+        // rusolve mip_prod_ls: polish an incumbent found since the last call
+        crate::mip::prod_ls::prod_ls_if_new(self);
+
+        if let Some(t) = tr_t {
+            self.run_with_search_only(w, |s, ms| s.tr_add(ms, crate::mip::node_trace::C_HEUR, t));
+        }
         RunHeuristicsOutcome::Ran
+    }
+
+    /// rusolve `mip_lns_node_quot`: the node budget left to the tree RINS/RENS sub-MIPs, as
+    /// SCIP computes it for RINS (heur_rins.c, `heurExecRins`; SCIP 11, Apache-2.0): `nodesquot`
+    /// times the nodes of the search, rewarded by `3 (best solutions found + 1) / (calls + 1)`,
+    /// less 100 setup nodes per call, plus `nodesofs` 500, less the sub-MIP nodes already used,
+    /// at most `maxnodes` 5000. Below `minnodes` (50) the call is skipped; otherwise the budget
+    /// caps the sub-MIP node limit. One budget serves RINS and RENS (the tree runs RENS only
+    /// before the first incumbent, RINS after). None while the lever is off and in a sub-MIP.
+    fn lns_tree_budget(&self) -> Option<i64> {
+        let quot = self.options_mip_.mip_lns_node_quot;
+        if quot <= 0.0 || self.submip {
+            return None;
+        }
+        let md = &self.mipdata_;
+        let calls = md.lns_calls as f64;
+        let mut nodes = quot * md.num_nodes as f64;
+        nodes *= 3.0 * (md.lns_best as f64 + 1.0) / (calls + 1.0);
+        nodes -= 100.0 * calls;
+        nodes += 500.0;
+        nodes -= md.lns_used_nodes as f64;
+        Some(nodes.min(5000.0) as i64)
     }
 
     /// C++ `dive` (lambda in run()). Returns true when the plunge must stop.
@@ -1982,6 +2142,8 @@ impl HighsMipSolver {
                 debug_assert!(!self.run_worker_search(w).has_node());
                 let processed = std::mem::take(&mut self.mipdata_.workers[w].processed_nodes);
                 for (node, count_tree_weight) in processed {
+                    // rusolve mip_node_trace_file: carry the trace ids
+                    self.mipdata_.nodequeue.next_trace = node.trace;
                     // rusolve mip_symmetry_dynamic: carry the branching path on the queue transfer
                     // rusolve mip_node_install_basis: and the parent basis
                     let tmp_tree_weight =
@@ -2426,6 +2588,8 @@ impl HighsMipSolver {
             let mut sepa = wk.sepa_ptr_.take().expect("worker without sepa_ptr_");
             let mut search = wk.search_ptr_.take().expect("worker without search_ptr_");
             let lp_index = wk.lp_;
+            // rusolve mip_node_trace_file (mip/node_trace.rs): reporting only
+            let tr_t = crate::mip::node_trace::tr_t0(search.tr_on(self));
             detach!(self.mipdata_.lps[lp_index], |lp| {
                 let mut ctx = SepaCtx {
                     ms: &mut *self,
@@ -2434,6 +2598,9 @@ impl HighsMipSolver {
                 };
                 sepa.separate(&mut ctx, search.get_local_domain());
             });
+            if let Some(t) = tr_t {
+                search.tr_sepa(self, t);
+            }
             // rusolve mip_ti_list_sched / mip_netdesign_heur: schedules built inside a separator.
             // Under the parallel lock they are buffered in the worker and merged at the sync
             // point (the same path as every other worker-side heuristic), never added to the

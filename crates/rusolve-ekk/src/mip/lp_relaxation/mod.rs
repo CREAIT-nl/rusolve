@@ -85,6 +85,9 @@ pub struct HighsLpRelaxation {
     pub solved_first_lp: bool,
     /// C++ `HighsMipWorker* worker_`: index into `ms.mipdata_.workers` (`None` = nullptr).
     pub worker_: Option<usize>,
+    /// rusolve `mip_degenerate_duals_quota` (not in HiGHS): BTRANs that
+    /// `compute_basic_degenerate_duals` has spent on this LP relaxation.
+    pub degdual_btran: i64,
 }
 
 /// C++ copy constructor; `Highs` itself is not `Clone`. Only for `#[derive(Clone)]` on

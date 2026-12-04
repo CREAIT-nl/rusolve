@@ -396,7 +396,14 @@ impl HPresolve {
 
             // Check for timeout according to frequency, unless a particularly
             // dense row has just been analysed
-            if (row & check_time_frequency) == 0 || 10 * self.rowsize[r] > rowsize_limit {
+            // HiGHS #3687 (presolve_cdouble_renorm): `row % check_time_frequency` replaces
+            // the 1.16.0 `row & check_time_frequency` (which checks one row in eight)
+            let time_check_row = if self.options.presolve_cdouble_renorm {
+                row % check_time_frequency == 0
+            } else {
+                (row & check_time_frequency) == 0
+            };
+            if time_check_row || 10 * self.rowsize[r] > rowsize_limit {
                 hpresolve_checked_call!(self.check_time_limit());
             }
 
@@ -682,7 +689,14 @@ impl HPresolve {
 
             // Check for timeout according to frequency, unless a particularly
             // dense row has just been analysed
-            if (row & check_time_frequency) == 0 || 10 * self.rowsize[r] > rowsize_limit {
+            // HiGHS #3687 (presolve_cdouble_renorm): `row % check_time_frequency` replaces
+            // the 1.16.0 `row & check_time_frequency` (which checks one row in eight)
+            let time_check_row = if self.options.presolve_cdouble_renorm {
+                row % check_time_frequency == 0
+            } else {
+                (row & check_time_frequency) == 0
+            };
+            if time_check_row || 10 * self.rowsize[r] > rowsize_limit {
                 hpresolve_checked_call!(self.check_time_limit());
             }
 

@@ -40,6 +40,9 @@ pub struct HighsNodeQueue {
     pub optimality_limit: f64,
     /// C++: `HighsInt numCol = 0`
     pub num_col: HighsInt,
+    /// rusolve `mip_node_trace_file` (`mip/node_trace.rs`), reporting only: the trace ids
+    /// (node, parent) the next emplaced node carries; taken by the emplace. No C++ counterpart.
+    pub(crate) next_trace: [i64; 2],
 }
 
 impl Default for HighsNodeQueue {
@@ -58,6 +61,7 @@ impl Default for HighsNodeQueue {
             num_suboptimal: 0,
             optimality_limit: kHighsInf,
             num_col: 0,
+            next_trace: [0, 0],
         }
     }
 }
@@ -86,6 +90,9 @@ pub struct HighsNodeQueue_OpenNode {
     /// rusolve mip_node_install_basis: the basis the node's parent stored (shared with its
     /// siblings), installed when the node is taken from the queue; None when the flag is off.
     pub(crate) basis: Option<Arc<HighsBasis>>,
+    /// rusolve `mip_node_trace_file`, reporting only: the node's trace ids (node, parent); 0 is
+    /// none. No C++ counterpart.
+    pub(crate) trace: [i64; 2],
 }
 
 impl HighsNodeQueue {
@@ -450,6 +457,7 @@ impl HighsNodeQueue {
         debug_assert!(self.nodes[pos as usize].lower_bound == lower_bound);
         debug_assert!(self.nodes[pos as usize].estimate == estimate);
         debug_assert!(self.nodes[pos as usize].depth == depth);
+        self.nodes[pos as usize].trace = std::mem::take(&mut self.next_trace);
 
         self.link(pos)
     }
@@ -508,6 +516,7 @@ impl HighsNodeQueue {
         debug_assert!(self.nodes[pos as usize].lower_bound == lower_bound);
         debug_assert!(self.nodes[pos as usize].estimate == estimate);
         debug_assert!(self.nodes[pos as usize].depth == depth);
+        self.nodes[pos as usize].trace = std::mem::take(&mut self.next_trace);
 
         self.link(pos)
     }
@@ -685,6 +694,7 @@ impl HighsNodeQueue_OpenNode {
             hybrid_estim_links: RbTreeLinks::default(),
             s3_path: None,
             basis: None,
+            trace: [0, 0],
         }
     }
 
@@ -708,6 +718,7 @@ impl HighsNodeQueue_OpenNode {
             hybrid_estim_links: RbTreeLinks::default(),
             s3_path: None,
             basis: None,
+            trace: [0, 0],
         }
     }
 

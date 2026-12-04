@@ -249,6 +249,14 @@ pub struct HighsMipSolverData {
     /// rusolve (mip_ls_int_lp_repair): LS end-point LP repair counters; None while the option
     /// is off.
     pub(crate) ls_int_lp_repair: Option<Box<crate::mip::ls_int_lp_repair::LsIntLpRepair>>,
+    /// rusolve (mip_lns_node_quot): nodes of every sub-MIP this solve started, the tree
+    /// RINS/RENS calls, the ones that improved the incumbent, and the sub-MIP nodes they used.
+    pub lns_sub_nodes: i64,
+    pub lns_calls: i64,
+    pub lns_best: i64,
+    pub lns_used_nodes: i64,
+    /// rusolve (mip_lns_node_quot): node limit of the sub-MIPs of the current tree call (0 = none).
+    pub lns_node_cap: i64,
 }
 
 /// HiGHS: HighsMipSolverData.h::HighsMipSolverData::SymmetryDetectionData (lines 173-177)
@@ -325,6 +333,14 @@ pub const kSolutionSourceProximity: i32 = 24;
 pub const kSolutionSourceLocalBranching: i32 = 25;
 /// rusolve mip_node_rounding (Achterberg 2007 ch. 9): rounding of a dive node's LP solution, log letter `D`.
 pub const kSolutionSourceNodeRounding: i32 = 26;
+/// rusolve mip_prod_ls: local search over the binaries of a product-linearised model, log letter `W`.
+pub const kSolutionSourceProdLs: i32 = 27;
+/// rusolve mip_route_ls: routing local search (savings + SISR), log letter `V`.
+pub const kSolutionSourceRouteLs: i32 = 28;
+/// rusolve mip_fcnd_ls: fixed-charge heuristic (slope scaling), log letter `G`.
+pub const kSolutionSourceFcndLs: i32 = 29;
+/// rusolve mip_cover_ls: set covering / partitioning heuristic, log letter `K`.
+pub const kSolutionSourceCoverLs: i32 = 30;
 
 impl HighsMipSolver {
     /// HiGHS: HighsMipSolverData.h::HighsMipSolverData::getRow (lines 232-238)

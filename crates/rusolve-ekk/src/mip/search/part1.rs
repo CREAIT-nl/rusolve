@@ -4,6 +4,7 @@
 //!
 //! Part of the HiGHS MIP port.
 
+use crate::mip::node_trace::{C_CONF, C_PROP, tr_t0};
 use crate::mip::symmetry_dynamic::hook::{s3_child_path, s3_propagate};
 use crate::prelude::*;
 use std::sync::Arc;
@@ -108,6 +109,9 @@ struct SbState {
     downbound: Vec<f64>,
     evalqueue: Vec<HighsInt>,
     min_score: f64,
+    /// rusolve `mip_node_trace_file`: the (candidate, score) pairs of the last selection;
+    /// None while the trace is off.
+    tr_scores: Option<Vec<(HighsInt, f64)>>,
 }
 
 /// C++ lambda `selectBestScore(bool finalSelection)` of `selectBranchingCandidate`.
@@ -127,6 +131,9 @@ fn sb_select_best_score(
 
     let oldminscore = st.min_score;
     let evalqueue = std::mem::take(&mut st.evalqueue);
+    if let Some(v) = st.tr_scores.as_mut() {
+        v.clear();
+    }
     for &k in evalqueue.iter() {
         let k = k as usize;
         let col = fracints[k].0;
@@ -172,6 +179,9 @@ fn sb_select_best_score(
         }
 
         debug_assert!(score >= 0.0);
+        if let Some(v) = st.tr_scores.as_mut() {
+            v.push((k as HighsInt, score));
+        }
         let upnodes = nodequeue.num_nodes_up(col);
         let downnodes = nodequeue.num_nodes_down(col);
         let mut nodes: f64 = 0.0;
@@ -666,6 +676,11 @@ impl HighsSearch {
             reliableatnode: HighsHashTable::default(),
             s3_stats: crate::mip::symmetry_dynamic::S3Stats::default(),
             plunge_bound_stop: false,
+            oracle_mask: Vec::new(),
+            tr_scores: Vec::new(),
+            tr_init_rel: Vec::new(),
+            tr_tm: Default::default(),
+            tr_next: [0, 0],
         };
         // the infeasibility flag is overwritten and lost when setDomainChangeStack is
         // called. therefore, assert that localdom is not infeasible here.
@@ -1113,7 +1128,17 @@ impl HighsSearch {
             downbound: vec![current_lb; numfrac],
             evalqueue: (0..numfrac as HighsInt).collect(),
             min_score: feastol,
+            tr_scores: if self.tr_on(ctx.ms) {
+                Some(std::mem::take(&mut self.tr_scores))
+            } else {
+                None
+            },
         };
+        // rusolve mip_branch_oracle_file, priority mode: only the masked candidates compete
+        if self.oracle_mask.len() == numfrac && self.oracle_mask.iter().any(|&m| m) {
+            let mask = std::mem::take(&mut self.oracle_mask);
+            st.evalqueue.retain(|&k| mask[k as usize]);
+        }
 
         // initialize up and down scores of variables that have a
         // reliable pseudocost so that they do not get evaluated
@@ -1174,6 +1199,12 @@ impl HighsSearch {
             }
         }
 
+        if st.tr_scores.is_some() {
+            self.tr_init_rel = (0..numfrac)
+                .map(|k| st.upscorereliable[k] && st.downscorereliable[k])
+                .collect();
+        }
+
         let mut playground = ctx.lp.playground();
         let result = self.sb_loop(
             ctx,
@@ -1186,6 +1217,9 @@ impl HighsSearch {
         );
         // C++ `~Playground()` runs when `selectBranchingCandidate` returns.
         playground.release(ctx.ms, ctx.lp);
+        if let Some(v) = st.tr_scores.take() {
+            self.tr_scores = v;
+        }
         result
     }
 
@@ -1211,6 +1245,8 @@ impl HighsSearch {
         let flag = ctx.ms.options_mip_.mip_symmetry_dynamic;
         let oldchangedcols = self.localdom.get_changed_cols().len();
         let mut prune = self.get_current_lower_bound() > self.get_cutoff_bound(ctx);
+        let tron = self.tr_on(ctx.ms);
+        let bound_prune = prune;
         if !prune {
             self.localdom.propagate(ctx.ms);
             self.localdom.clear_changed_cols_2(oldchangedcols);
@@ -1236,6 +1272,12 @@ impl HighsSearch {
             // mip_symmetry_dynamic: carry s3_path through the node queue
             // mip_node_install_basis: and the parent basis
             let basis = self.queued_node_basis(ctx);
+            if tron {
+                ctx.node_queue(nodequeue).next_trace = self.tr_queue_ids();
+                if self.tr_started() {
+                    self.tr_emit(ctx.ms, "q", None);
+                }
+            }
             let tmp_treeweight = if flag || basis.is_some() {
                 let s3_path = if flag {
                     self.nodestack.last().unwrap().s3_path.clone()
@@ -1267,6 +1309,9 @@ impl HighsSearch {
             ctx.ms.mipdata_.debug_solution.node_pruned(&self.localdom);
             if self.count_tree_weight {
                 self.treeweight += ldexp_f64(1.0, 1 - self.get_current_depth());
+            }
+            if tron {
+                self.tr_emit(ctx.ms, if bound_prune { "qb" } else { "qp" }, None);
             }
         }
         self.nodestack.last_mut().unwrap().opensubtrees = 0;
@@ -1341,6 +1386,7 @@ impl HighsSearch {
             HighsNodeQueue_OpenNode::new_2(domchg_stack, branch_positions, lb, estimate, depth);
         node.s3_path = s3_path;
         node.basis = self.queued_node_basis(ctx);
+        node.trace = std::mem::take(&mut self.tr_next);
         let count_tree_weight = self.count_tree_weight;
         ctx.ms.mipdata_.workers[ctx.worker]
             .processed_nodes
@@ -1357,6 +1403,8 @@ impl HighsSearch {
         let flag = ctx.ms.options_mip_.mip_symmetry_dynamic;
         let oldchangedcols = self.localdom.get_changed_cols().len();
         let mut prune = self.nodestack.last().unwrap().lower_bound > self.get_cutoff_bound(ctx);
+        let tron = self.tr_on(ctx.ms);
+        let bound_prune = prune;
         if !prune {
             self.localdom.propagate(ctx.ms);
             self.localdom.clear_changed_cols_2(oldchangedcols);
@@ -1381,11 +1429,20 @@ impl HighsSearch {
             } else {
                 None
             };
+            if tron {
+                self.tr_next = self.tr_queue_ids();
+                if self.tr_started() {
+                    self.tr_emit(ctx.ms, "q", None);
+                }
+            }
             self.stash_node_to_processed(ctx, lower_bound, estimate, depth, s3_path);
         } else {
             ctx.ms.mipdata_.debug_solution.node_pruned(&self.localdom);
             if self.count_tree_weight {
                 self.treeweight += ldexp_f64(1.0, 1 - self.get_current_depth());
+            }
+            if tron {
+                self.tr_emit(ctx.ms, if bound_prune { "qb" } else { "qp" }, None);
             }
         }
         self.nodestack.last_mut().unwrap().opensubtrees = 0;
@@ -1601,11 +1658,41 @@ impl HighsSearch {
         self.subrootsol.clear();
         self.depthoffset = node.depth - 1;
         self.eval_origin = crate::work::LP_ORIGIN_JUMP;
+        if self.tr_on(ctx.ms) {
+            let [id, parent] = node.trace;
+            self.nodestack.last_mut().unwrap().tr =
+                Some(Box::new(crate::mip::node_trace::NodeAcc::new(id, parent)));
+        }
     }
 
     /// HiGHS: HighsSearch.cpp::HighsSearch::evaluateNode (lines 874-1097)
     /// C++: `NodeResult evaluateNode()`
+    /// rusolve: the body is `evaluate_node_body`; with `mip_node_trace_file` set this wrapper
+    /// times it and records the node when it is closed (`mip/node_trace.rs`).
     pub fn evaluate_node(&mut self, ctx: &mut SearchCtx<'_>) -> HighsSearch_NodeResult {
+        if !self.tr_on(ctx.ms) {
+            return self.evaluate_node_body(ctx, false);
+        }
+        let t0 = std::time::Instant::now();
+        self.tr_acc(ctx.ms);
+        self.tr_tm = Default::default();
+        let result = self.evaluate_node_body(ctx, true);
+        let tm = std::mem::take(&mut self.tr_tm);
+        self.tr_eval(ctx.ms, &tm, t0);
+        if result != HighsSearch_NodeResult::kOpen && result != HighsSearch_NodeResult::kSubOptimal
+        {
+            self.tr_pruned(ctx.ms, result);
+        }
+        result
+    }
+
+    /// HiGHS: HighsSearch.cpp::HighsSearch::evaluateNode (lines 874-1097), the body.
+    /// `tron`: the node trace is on (timing only).
+    fn evaluate_node_body(
+        &mut self,
+        ctx: &mut SearchCtx<'_>,
+        tron: bool,
+    ) -> HighsSearch_NodeResult {
         debug_assert!(!self.nodestack.is_empty());
         let flag = ctx.ms.options_mip_.mip_symmetry_dynamic;
         let n = self.nodestack.len() - 1;
@@ -1635,6 +1722,7 @@ impl HighsSearch {
             return HighsSearch_NodeResult::kSubOptimal;
         }
 
+        let t_p = tr_t0(tron);
         self.localdom.propagate(ctx.ms);
 
         if !self.inheuristic && !self.localdom.infeasible() {
@@ -1691,6 +1779,8 @@ impl HighsSearch {
             }
         }
 
+        self.tr_lap(t_p, C_PROP);
+
         if let Some(p) = parent {
             // C++ `size_t` arithmetic: `domchgstack.size() - (domgchgStackPos + 1)`.
             let inferences: HighsInt = self.localdom.get_domain_change_stack().len() as HighsInt
@@ -1709,11 +1799,15 @@ impl HighsSearch {
             if let Some((col, upbranch)) = parent_cutoff {
                 ctx.pseudocost.add_cutoff_observation(col, upbranch);
             }
+            let t_x = tr_t0(tron);
             let pool = self.get_conflict_pool(ctx);
             let globaldom = ctx.worker().get_global_domain();
             self.localdom
                 .conflict_analysis(ctx.ms, pool, globaldom, ctx.pseudocost);
+            self.tr_lap(t_x, C_CONF);
         } else {
+            let t_lp = tr_t0(tron);
+            let sp0 = t_lp.map(|_| crate::work::split_snapshot());
             ctx.lp.flush_domain(&*ctx.ms, &mut self.localdom, false);
             if ctx.ms.options_mip_.mip_node_bigm {
                 // rusolve mip_node_bigm: local big-M tightening
@@ -1747,6 +1841,26 @@ impl HighsSearch {
             let status = ctx.lp.resolve_lp(ctx.ms, Some(&mut self.localdom));
             drop(lp_src_guard);
             self.lpiterations += ctx.lp.get_num_lp_iterations() - oldnumiters;
+            if let Some(t) = t_lp {
+                let ns = t.elapsed().as_nanos() as u64;
+                let iters = ctx.lp.get_num_lp_iterations() - oldnumiters;
+                let objbound = status == HighsLpRelaxation_Status::kInfeasible
+                    && ctx.lp.get_lp_solver_2().get_model_status()
+                        == HighsModelStatus::kObjectiveBound;
+                let obj = if HighsLpRelaxation::scaled_optimal(status) {
+                    ctx.lp.get_objective()
+                } else {
+                    f64::NAN
+                };
+                let mut split = crate::work::split_snapshot();
+                if let Some(s0) = sp0 {
+                    for (a, b) in split.iter_mut().zip(s0.iter()) {
+                        *a -= *b;
+                    }
+                }
+                self.tr_acc(ctx.ms)
+                    .lp_solve(iters, ns, obj, objbound, split);
+            }
 
             self.nodestack[n].lower_bound = cpp_max(
                 self.localdom.get_objective_lower_bound(),
@@ -1759,10 +1873,12 @@ impl HighsSearch {
                 if let Some((col, upbranch)) = parent_cutoff {
                     ctx.pseudocost.add_cutoff_observation(col, upbranch);
                 }
+                let t_x = tr_t0(tron);
                 let pool = self.get_conflict_pool(ctx);
                 let globaldom = ctx.worker().get_global_domain();
                 self.localdom
                     .conflict_analysis(ctx.ms, pool, globaldom, ctx.pseudocost);
+                self.tr_lap(t_x, C_CONF);
             } else if HighsLpRelaxation::scaled_optimal(status) {
                 ctx.lp.store_basis();
                 ctx.lp.perform_aging(ctx.ms, false);
@@ -1800,14 +1916,21 @@ impl HighsSearch {
                     } else {
                         kSolutionSourceEvaluateNode
                     };
+                    let ub0 = ctx.ms.mipdata_.upper_bound;
                     self.add_incumbent(ctx, &sol, objective, source, true);
+                    if tron {
+                        let improved = ctx.ms.mipdata_.upper_bound < ub0;
+                        self.tr_acc(ctx.ms).set_integral(improved);
+                    }
                     if self.get_upper_limit(ctx) < cutoffbnd {
                         let ul = self.get_upper_limit(ctx);
                         ctx.lp.set_objective_limit(&*ctx.ms, ul);
                     }
 
                     if HighsLpRelaxation::unscaled_dual_feasible(status) {
+                        let t_x = tr_t0(tron);
                         self.add_bound_exceeding_conflict(ctx);
+                        self.tr_lap(t_x, C_CONF);
                         result = HighsSearch_NodeResult::kBoundExceeding;
                     }
                 }
@@ -1821,7 +1944,9 @@ impl HighsSearch {
 
                         if self.nodestack[n].lower_bound > self.get_cutoff_bound(ctx) {
                             result = HighsSearch_NodeResult::kBoundExceeding;
+                            let t_x = tr_t0(tron);
                             self.add_bound_exceeding_conflict(ctx);
+                            self.tr_lap(t_x, C_CONF);
                         } else if self.get_upper_limit(ctx) != kHighsInf {
                             if !self.inheuristic {
                                 let gap = self.get_upper_limit(ctx) - ctx.lp.get_objective();
@@ -1830,6 +1955,7 @@ impl HighsSearch {
                                         10.0 * self.get_feas_tol(ctx),
                                         self.get_epsilon(ctx) * gap,
                                     );
+                                let t_x = tr_t0(tron);
                                 let globaldom = self.get_domain(ctx);
                                 let conflictpool = self.get_conflict_pool(ctx);
                                 ctx.with_worker_pseudocost(|ms, lp, pc| {
@@ -1843,8 +1969,10 @@ impl HighsSearch {
                                         true,
                                     );
                                 });
+                                self.tr_lap(t_x, C_CONF);
                             }
                             let upper = self.get_upper_limit(ctx);
+                            let t_x = tr_t0(tron);
                             let globaldom = self.get_domain(ctx);
                             let conflictpool = self.get_conflict_pool(ctx);
                             ctx.with_worker_pseudocost(|ms, lp, pc| {
@@ -1858,13 +1986,17 @@ impl HighsSearch {
                                     upper,
                                 );
                             });
+                            self.tr_lap(t_x, C_PROP);
+                            let t_x = tr_t0(tron);
                             self.localdom.propagate(ctx.ms);
+                            self.tr_lap(t_x, C_PROP);
                             if self.localdom.infeasible() {
                                 result = HighsSearch_NodeResult::kDomainInfeasible;
                                 self.localdom.clear_changed_cols();
                                 if let Some((col, upbranch)) = parent_cutoff {
                                     ctx.pseudocost.add_cutoff_observation(col, upbranch);
                                 }
+                                let t_x = tr_t0(tron);
                                 let pool = self.get_conflict_pool(ctx);
                                 let globaldom = ctx.worker().get_global_domain();
                                 self.localdom.conflict_analysis(
@@ -1873,10 +2005,12 @@ impl HighsSearch {
                                     globaldom,
                                     ctx.pseudocost,
                                 );
+                                self.tr_lap(t_x, C_CONF);
                             } else if !self.localdom.get_changed_cols().is_empty() {
-                                return self.evaluate_node(ctx);
+                                return self.evaluate_node_body(ctx, tron);
                             }
                         } else if !self.inheuristic {
+                            let t_x = tr_t0(tron);
                             let globaldom = self.get_domain(ctx);
                             let conflictpool = self.get_conflict_pool(ctx);
                             ctx.with_worker_pseudocost(|ms, lp, pc| {
@@ -1890,13 +2024,17 @@ impl HighsSearch {
                                     true,
                                 );
                             });
+                            self.tr_lap(t_x, C_CONF);
+                            let t_x = tr_t0(tron);
                             self.localdom.propagate(ctx.ms);
+                            self.tr_lap(t_x, C_PROP);
                             if self.localdom.infeasible() {
                                 result = HighsSearch_NodeResult::kDomainInfeasible;
                                 self.localdom.clear_changed_cols();
                                 if let Some((col, upbranch)) = parent_cutoff {
                                     ctx.pseudocost.add_cutoff_observation(col, upbranch);
                                 }
+                                let t_x = tr_t0(tron);
                                 let pool = self.get_conflict_pool(ctx);
                                 let globaldom = ctx.worker().get_global_domain();
                                 self.localdom.conflict_analysis(
@@ -1905,8 +2043,9 @@ impl HighsSearch {
                                     globaldom,
                                     ctx.pseudocost,
                                 );
+                                self.tr_lap(t_x, C_CONF);
                             } else if !self.localdom.get_changed_cols().is_empty() {
-                                return self.evaluate_node(ctx);
+                                return self.evaluate_node_body(ctx, tron);
                             }
                         }
                     } else if ctx.lp.get_objective() > self.get_cutoff_bound(ctx) {
@@ -1916,8 +2055,12 @@ impl HighsSearch {
                         // class will take care to consider the dual multipliers with an
                         // increased zero tolerance due to the dual infeasibility when
                         // computing the proof conBoundExceedingstraint.
+                        let t_x = tr_t0(tron);
                         self.add_bound_exceeding_conflict(ctx);
+                        self.tr_lap(t_x, C_CONF);
+                        let t_x = tr_t0(tron);
                         self.localdom.propagate(ctx.ms);
+                        self.tr_lap(t_x, C_PROP);
                         if self.localdom.infeasible() {
                             result = HighsSearch_NodeResult::kBoundExceeding;
                         }
@@ -1930,7 +2073,9 @@ impl HighsSearch {
                 } else {
                     result = HighsSearch_NodeResult::kLpInfeasible;
                 }
+                let t_x = tr_t0(tron);
                 self.add_infeasible_conflict(ctx);
+                self.tr_lap(t_x, C_CONF);
                 if let Some((col, upbranch)) = parent_cutoff {
                     ctx.pseudocost.add_cutoff_observation(col, upbranch);
                 }
@@ -1945,7 +2090,9 @@ impl HighsSearch {
             && self.nodestack[n].lower_bound > self.get_optimality_limit(ctx)
         {
             result = HighsSearch_NodeResult::kSubOptimal;
+            let t_x = tr_t0(tron);
             self.add_bound_exceeding_conflict(ctx);
+            self.tr_lap(t_x, C_CONF);
         }
 
         result

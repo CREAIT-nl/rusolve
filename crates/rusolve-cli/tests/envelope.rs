@@ -590,6 +590,21 @@ fn envelope_phases_have_the_schema_fields_and_repeat() {
     assert_eq!(p["presolve"]["rows_before"], 4);
     assert_eq!(p["presolve"]["cols_before"], 30);
     assert!(p["root"]["lp_iterations"].as_i64().unwrap() > 0);
+    // the HiGHS profiling clocks: the root clocks nest in `Evaluate root node`
+    let clocks = &p["clocks"];
+    assert!(
+        clocks["Evaluate root node"]["calls"].as_i64().unwrap() >= 1,
+        "{p}"
+    );
+    assert!(
+        clocks["Evaluate root LP"]["time_s"].as_f64().unwrap()
+            <= clocks["Evaluate root node"]["time_s"].as_f64().unwrap(),
+        "{clocks}"
+    );
+    assert!(p["root"]["start_s"].as_f64().unwrap() >= p["setup"]["time_s"].as_f64().unwrap());
+    assert!(
+        p["clocks_running_at_root_exit"].is_array() && p["presolve"]["probing_time_s"].is_f64()
+    );
     assert!(p["cuts"]["rounds"].as_i64().unwrap() >= 0);
     let separators = p["cuts"]["separators"].as_array().unwrap();
     assert!(!separators.is_empty());

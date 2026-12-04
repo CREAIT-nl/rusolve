@@ -382,6 +382,23 @@ impl HighsLpRelaxation {
         let num_row = self.lpsolver.get_lp().num_row_;
         let num_col = self.lpsolver.get_lp().num_col_;
 
+        // rusolve lever `mip_degenerate_duals_quota` (not in HiGHS, default off): each
+        // candidate costs one BTRAN, about the work of a simplex iteration. On a large and
+        // degenerate LP the candidates number in the tens of thousands per node, so this can
+        // cost far more than the node's LP solve. The cap budgets these BTRANs against the
+        // simplex iterations of this LP relaxation, the way HiGHS budgets strong-branching
+        // iterations against node iterations (HighsSearch::branch); candidates past the cap
+        // keep their LP reduced cost of zero, which HiGHS also leaves when a degenerate dual
+        // is below the threshold.
+        let quota = ms.options_mip_.mip_degenerate_duals_quota;
+        let btran_cap = if quota > 0.0 {
+            (quota * self.numlpiters as f64) as i64 + num_row as i64
+        } else {
+            i64::MAX
+        };
+        let dd_t0 = std::time::Instant::now();
+        ms.stats_.degdual_calls += 1;
+
         if self.row_ep.size < num_row {
             self.row_ep.setup(num_row);
 
@@ -408,6 +425,12 @@ impl HighsLpRelaxation {
             }
 
             k -= 1;
+            if self.degdual_btran >= btran_cap {
+                self.lpsolver.solution_.col_dual[var as usize] = 0.0;
+                continue;
+            }
+            self.degdual_btran += 1;
+            ms.stats_.degdual_btran += 1;
             let _ = self
                 .lpsolver
                 .get_basis_inverse_row_sparse(cur_row, &mut self.row_ep);
@@ -541,12 +564,15 @@ impl HighsLpRelaxation {
                     globaldom,
                     pseudocost,
                 );
+                ms.stats_.degdual_proofs += 1;
 
                 continue;
             }
 
+            ms.stats_.degdual_duals += 1;
             self.lpsolver.solution_.col_dual[var as usize] = sign * degenerate_col_dual;
         }
+        ms.stats_.degdual_s += dd_t0.elapsed().as_secs_f64();
     }
 
     /// HiGHS: HighsLpRelaxation.cpp::HighsLpRelaxation::computeBestEstimate (lines 428-450)

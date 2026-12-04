@@ -384,6 +384,11 @@ pub struct HPresolve {
     /// never shrinks). A nested row longer than the capacity reallocates in C++ (the
     /// outer slice then reads freed memory, UB); here it reads the new contents.
     pub rowpositions_mem: Vec<HighsInt>,
+    /// rusolve (not HiGHS), performance only: the number of `link` calls so far. A row's
+    /// nonzeros only grow through `link`, so while this is unchanged a row's in-order position
+    /// list taken earlier still holds every nonzero the row has, in the same order; see
+    /// `dom_check_row_positions` (`mip_dominated.rs`), which reuses such lists.
+    pub link_epoch: u64,
 
     // stack to reuse free slots
     pub freeslots: Vec<HighsInt>,
@@ -494,6 +499,7 @@ impl Default for HPresolve {
             colsize: Vec::new(),
             rowpositions: Vec::new(),
             rowpositions_mem: Vec::new(),
+            link_epoch: 0,
             freeslots: Vec::new(),
             impl_col_lower: Vec::new(),
             impl_col_upper: Vec::new(),

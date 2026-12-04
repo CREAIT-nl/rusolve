@@ -49,6 +49,10 @@ pub struct HighsSeparation {
     /// and adds violated cut-pool cuts: implied bounds, cliques, degenerate-dual conflicts, the
     /// separators and the user hook are skipped. Always false otherwise.
     pub(crate) pool_only: bool,
+    /// rusolve mip_node_sepa_cap_depth / mip_node_sepa_cap_bounddist: set by
+    /// `HighsMipSolver::run_separate_and_store_basis` for one `separate` call at a node the
+    /// round cap (`mip_node_sepa_max_rounds`) exempts. Always false otherwise.
+    pub(crate) uncapped: bool,
 }
 
 /// rusolve: a process-wide increasing number for separator-built solutions; only the relative
@@ -89,6 +93,12 @@ impl HighsSeparation {
             HighsSeparatorBox::Path(HighsPathSeparator::new(ms)),
             HighsSeparatorBox::Modk(HighsModkSeparator::new(ms)),
         ];
+        // rusolve mip_modk_sepa_off: a measurement switch, not a technique. It removes the
+        // mod-k separator from the list, so the cost and the effect of that separator can be
+        // measured on one instance. Off (the default) leaves the HiGHS list above as it is.
+        if ms.options_mip_.mip_modk_sepa_off {
+            separators.pop();
+        }
         if ms.options_mip_.mip_machine_sched_sepa {
             separators.push(HighsSeparatorBox::MachineSched(
                 crate::mip::machine_sched_separator::HighsMachineSchedSeparator::new(ms),
@@ -133,6 +143,7 @@ impl HighsSeparation {
             lp: None,
             s4_randnumgen,
             pool_only: false,
+            uncapped: false,
         }
     }
 
@@ -402,17 +413,49 @@ impl HighsSeparation {
             // (src/scip/set.c SCIP_DEFAULT_SEPA_MAXROUNDS, read in priceAndCutLoop of
             // src/scip/solve.c, Apache-2.0): the round loop stops after this many rounds. 0 (the
             // default) leaves only the HiGHS stopping rules below.
-            let max_rounds = ctx.ms.options_mip_.mip_node_sepa_max_rounds;
+            let max_rounds = if self.uncapped {
+                0
+            } else {
+                ctx.ms.options_mip_.mip_node_sepa_max_rounds
+            };
             let mut nrounds: HighsInt = 0;
+            // rusolve mip_node_sepa_stall_rounds: SCIP's separating/maxstallrounds for local
+            // nodes (src/scip/set.c SCIP_DEFAULT_SEPA_MAXSTALLROUNDS; the test is in
+            // priceAndCutLoop of src/scip/solve.c, SCIP 11, Apache-2.0). After each round's LP
+            // solve SCIP calls the round stalled when the LP objective moved by at most 1e-4
+            // relative (SCIPrelDiff: the difference over max(1, |old|, |new|)) and the number
+            // of fractional integer columns did not fall below (0.9 - 0.1 * stalled rounds so
+            // far) times the previous round's; a round that is not stalled resets the count,
+            // and the loop stops once the count reaches the limit. Two differences: SCIP never
+            // counts its first round (its reference starts unset), here the first round is
+            // measured against the node LP solved before it; and with mip_node_sepa_stall_gap
+            // > 0 the objective test is the share of the node's gap (cutoff - objective before
+            // the round) that the round closes, so that the threshold does not depend on the
+            // objective's scale. Off (0), only the HiGHS rules and the round cap apply.
+            let stall_rounds = ctx.ms.options_mip_.mip_node_sepa_stall_rounds;
+            let stall_gap = ctx.ms.options_mip_.mip_node_sepa_stall_gap;
+            let mut nstall: HighsInt = 0;
+            let mut stallnfracs = ctx.lp.get_fractional_integers().len();
 
             while ctx.lp.get_objective() < ctx.worker.optimality_limit {
                 let lastobj = ctx.lp.get_objective();
 
                 let mut nlpiters = -ctx.lp.get_num_lp_iterations();
+                // rusolve mip_node_trace_file (mip/node_trace.rs): reporting only
+                let tr_t = crate::mip::node_trace::tr_t0(ctx.ms.stats_.node_trace.is_some());
                 let lp_src_guard = crate::work::lp_kind(crate::work::LP_TREE_SEPA);
                 let ncuts = self.separation_round(ctx, propdomain, &mut status);
                 drop(lp_src_guard);
                 nlpiters += ctx.lp.get_num_lp_iterations();
+                if let (Some(t), Some(tr)) = (tr_t, ctx.ms.stats_.node_trace.as_ref()) {
+                    tr.push_round(crate::mip::node_trace::SepaRound {
+                        obj_before: lastobj,
+                        obj_after: ctx.lp.get_objective(),
+                        ns: t.elapsed().as_nanos() as u64,
+                        iters: nlpiters,
+                        ncuts: ncuts as i64,
+                    });
+                }
 
                 if ctx.ms.parallel_lock_active() {
                     ctx.worker.sepa_stats.sepa_lp_iterations += nlpiters;
@@ -431,6 +474,36 @@ impl HighsSeparation {
                 nrounds += 1;
                 if max_rounds > 0 && nrounds >= max_rounds {
                     break;
+                }
+
+                if stall_rounds > 0 {
+                    let lpobj = ctx.lp.get_objective();
+                    let nfracs = ctx.lp.get_fractional_integers().len();
+                    let cutoff = if ctx.ms.parallel_lock_active() {
+                        ctx.worker.upper_limit
+                    } else {
+                        ctx.ms.mipdata_.upper_limit
+                    };
+                    let objstall = if stall_gap > 0.0
+                        && cutoff < kHighsInf
+                        && cutoff - lastobj > ctx.ms.mipdata_.feastol
+                    {
+                        lpobj - lastobj <= stall_gap * (cutoff - lastobj)
+                    } else {
+                        (lpobj - lastobj) / cpp_max(1.0, cpp_max(lastobj.abs(), lpobj.abs()))
+                            <= 1e-4
+                    };
+                    let stalling = objstall
+                        && nfracs as f64 >= (0.9 - 0.1 * nstall as f64) * stallnfracs as f64;
+                    stallnfracs = nfracs;
+                    if stalling {
+                        nstall += 1;
+                        if nstall >= stall_rounds {
+                            break;
+                        }
+                    } else {
+                        nstall = 0;
+                    }
                 }
 
                 // if the objective improved considerably we continue
@@ -604,6 +677,35 @@ mod tests {
             HighsSeparatorBox::MachineSched(_)
         ));
         assert_eq!(sepa.separators[3].base().get_clock_index(), 999);
+    }
+
+    #[test]
+    fn modk_sepa_off_drops_only_the_modk_separator() {
+        let mut ms = HighsMipSolver::default();
+        ms.options_mip_.mip_ti_precedence_sepa = false;
+        ms.options_mip_.mip_ti_list_sched = false;
+        ms.options_mip_.mip_netdesign_sepa = false;
+        ms.options_mip_.mip_netdesign_heur = false;
+        ms.options_mip_.mip_netdesign_cutset = false;
+        // Off: tableau, path, mod-k.
+        let sepa = HighsSeparation::new(&ms);
+        assert!(matches!(sepa.separators[2], HighsSeparatorBox::Modk(_)));
+
+        // On: tableau and path stay, in the same order; mod-k is gone.
+        ms.options_mip_.mip_modk_sepa_off = true;
+        let sepa = HighsSeparation::new(&ms);
+        assert_eq!(sepa.separators.len(), 2);
+        assert!(matches!(sepa.separators[0], HighsSeparatorBox::Tableau(_)));
+        assert!(matches!(sepa.separators[1], HighsSeparatorBox::Path(_)));
+
+        // A separator that is pushed after the HiGHS three is not affected.
+        ms.options_mip_.mip_machine_sched_sepa = true;
+        let sepa = HighsSeparation::new(&ms);
+        assert_eq!(sepa.separators.len(), 3);
+        assert!(matches!(
+            sepa.separators[2],
+            HighsSeparatorBox::MachineSched(_)
+        ));
     }
 
     /// Small binary knapsack, min -value.x s.t. weight.x <= 200 (12 items).

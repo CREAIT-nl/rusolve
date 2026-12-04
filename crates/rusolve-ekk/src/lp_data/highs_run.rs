@@ -126,6 +126,10 @@ pub struct Highs {
     pub capture_mip_probe_: bool,
     /// C4 (ours): see `capture_mip_probe_`.
     pub mip_probe_: Option<crate::mip::mip_probe::MipProbeSnapshot>,
+    /// rusolve: work units (`work.rs`) after which the MIP search stops; set only by the
+    /// sub-solves of `mip_relax_fix` (`highs_relax_fix.rs`), None otherwise. The search ends at
+    /// the limit once it holds an incumbent.
+    pub(crate) mip_work_limit_: Option<u64>,
 }
 
 impl Default for Highs {
@@ -160,6 +164,7 @@ impl Default for Highs {
             max_threads_: 0,
             capture_mip_probe_: false,
             mip_probe_: None,
+            mip_work_limit_: None,
         };
         // Highs::Highs() calls initialiseInfo-type setup; info starts invalid
         highs.info_.invalidate();
@@ -666,6 +671,12 @@ impl Highs {
     /// presolve off and no useful basis. See the module doc for what is out
     /// of scope.
     pub fn run(&mut self) -> HighsStatus {
+        // HiGHS #3687 (presolve_cdouble_renorm): option plumbing with no C++ counterpart; the
+        // outermost run on this thread sets the process-wide division flag
+        let outermost = !in_run();
+        if outermost {
+            crate::util::highs_cdouble::set_div_renorm(self.options_.presolve_cdouble_renorm);
+        }
         let _run_depth = RunDepth::enter();
         // HiGHS: Highs.cpp::Highs::run (lines 1088-1114), level 0: the read/write file
         // options are not ported (always ""), so only the model report and the user
@@ -693,6 +704,9 @@ impl Highs {
         // rusolve: the fold attempt and the fallback solve used
         // to each get the full time limit (bdry2: TL 60 s -> 130.6 s, killed by the harness at
         // TL 300 s). The fallback now gets what the fold attempt left.
+        // rusolve lever mip_relax_fix: a start from relax-and-fix over the periods in the column
+        // names, before the solve; its time comes off the limit (highs_relax_fix.rs)
+        let relax_fix = self.relax_fix_before(outermost);
         let fold_start = std::time::Instant::now();
         let user_limit = self.options_.time_limit;
         let status = match self.try_lp_concurrent().or_else(|| self.try_lp_fold()) {
@@ -742,6 +756,7 @@ impl Highs {
                 s
             }
         };
+        self.relax_fix_after(relax_fix);
         if status == HighsStatus::kError {
             return status;
         }
@@ -1213,6 +1228,8 @@ impl Highs {
                 false,
                 0,
             );
+            solver.work_limit = self.mip_work_limit_;
+            solver.work_limit_needs_solution = self.mip_work_limit_.is_some();
             // PORT NOTE: profiling_->start/stop(kSubSolverMip) are no-op stubs.
             solver.set_profiling();
             solver.run();

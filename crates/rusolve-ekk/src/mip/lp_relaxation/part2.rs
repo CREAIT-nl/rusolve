@@ -395,6 +395,8 @@ impl HighsLpRelaxation {
         ms: &mut HighsMipSolver,
         resolve_on_error: bool,
     ) -> HighsLpRelaxation_Status {
+        // reporting only: wall time of this solve by source (`work::add_lp_solve`)
+        let c5_lp_start = std::time::Instant::now();
         let this_time_limit = cpp_max(
             self.lpsolver.get_run_time() + ms.options_mip_.time_limit - ms.timer_.read(),
             0.0,
@@ -472,7 +474,10 @@ impl HighsLpRelaxation {
             self.numlpiters += itercount as i64;
         }
         // reporting only
-        crate::work::add_lp_solve(cpp_max(0, itercount) as u64);
+        crate::work::add_lp_solve(
+            cpp_max(0, itercount) as u64,
+            c5_lp_start.elapsed().as_nanos() as u64,
+        );
 
         if callstatus == HighsStatus::kError {
             self.lpsolver.clear_solver();

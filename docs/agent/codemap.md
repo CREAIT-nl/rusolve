@@ -7,7 +7,7 @@ Where each HiGHS source file lives in the Rust port, and which files read each o
 - Rust files with a `//! HiGHS source:` header: **468**
 - distinct HiGHS source files named: **485**
 - header-to-Rust mappings below: **705**
-- HiGHS options (fields of `HighsOptions`): **345**
+- HiGHS options (fields of `HighsOptions`): **399**
 
 ## HiGHS file to Rust file
 
@@ -429,8 +429,8 @@ A header that names a directory or no single file (crate roots, `mod.rs`) appear
 | `mip/HighsMipSolver.h` | `crates/rusolve-ekk/src/mip/mip_solver.rs` | `HighsTerminator`, `HighsMipSolver`, `HighsObjectiveSolution` |
 | `mip/HighsMipSolverData.cpp` | `crates/rusolve-ekk/src/mip/mip_solver_data/part1.rs` |  |
 | `mip/HighsMipSolverData.cpp` | `crates/rusolve-ekk/src/mip/mip_solver_data/part2.rs` | `convert_to_print_string`, `convert_to_print_string_2` |
-| `mip/HighsMipSolverData.cpp` | `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs` | `clock_off`, `poss_inf_rel_diff` |
-| `mip/HighsMipSolverData.h` | `crates/rusolve-ekk/src/mip/mip_solver_data/mod.rs` | `HighsPrimaDualIntegral`, `H16WorkerLpIterationsStop`, `HighsMipSolverData`, `HighsMipSolverData_SymmetryDetectionData`, `HighsMipTaskGroup` (+31) |
+| `mip/HighsMipSolverData.cpp` | `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs` | `poss_inf_rel_diff` |
+| `mip/HighsMipSolverData.h` | `crates/rusolve-ekk/src/mip/mip_solver_data/mod.rs` | `HighsPrimaDualIntegral`, `H16WorkerLpIterationsStop`, `HighsMipSolverData`, `HighsMipSolverData_SymmetryDetectionData`, `HighsMipTaskGroup` (+35) |
 | `mip/HighsMipWorker.cpp` | `crates/rusolve-ekk/src/mip/mip_worker.rs` | `HighsMipWorker`, `HighsMipWorker_SepaStatistics`, `HighsMipWorker_HeurStatistics` |
 | `mip/HighsMipWorker.h` | `crates/rusolve-ekk/src/mip/mip_worker.rs` | `HighsMipWorker`, `HighsMipWorker_SepaStatistics`, `HighsMipWorker_HeurStatistics` |
 | `mip/HighsModkSeparator.cpp` | `crates/rusolve-ekk/src/mip/modk_separator.rs` | `HighsModkSeparator`, `separate_mod_k_cuts` |
@@ -692,7 +692,7 @@ A header that names a directory or no single file (crate roots, `mod.rs`) appear
 | `util/HVector.h` | `crates/rusolve-ekk/src/util/hvector.rs` | `HVector`, `HVectorNext`, `HVectorPool`, `HVectorPtr` |
 | `util/HVectorBase.cpp` | `crates/rusolve-ekk/src/util/hvector.rs` | `HVector`, `HVectorNext`, `HVectorPool`, `HVectorPtr` |
 | `util/HVectorBase.h` | `crates/rusolve-ekk/src/util/hvector.rs` | `HVector`, `HVectorNext`, `HVectorPool`, `HVectorPtr` |
-| `util/HighsCDouble.h` | `crates/rusolve-ekk/src/util/highs_cdouble.rs` | `HighsCDouble`, `ldexp_f64` |
+| `util/HighsCDouble.h` | `crates/rusolve-ekk/src/util/highs_cdouble.rs` | `HighsCDouble`, `set_div_renorm`, `div_renorm`, `ldexp_f64` |
 | `util/HighsComponent.h` | `crates/rusolve-ekk/src/presolve/presolve_component.rs` | `PresolveComponentData`, `PresolveComponentInfo`, `PresolveComponent` |
 | `util/HighsDataStack.h` | `crates/rusolve-ekk/src/util/highs_data_stack.rs` | `HighsDataStack`, `HighsDataStackItem` |
 | `util/HighsDisjointSets.h` | `crates/rusolve-ekk/src/util/highs_disjoint_sets.rs` | `HighsDisjointSets` |
@@ -727,38 +727,41 @@ An option is read where its field is accessed (`<expr>.<option>`) outside the op
 
 | option | read in |
 |---|---|
-| `time_limit` | `crates/rusolve-cli/src/api.rs`, `crates/rusolve-cli/src/conic_solve.rs`, `crates/rusolve-cli/src/cpsat_solve.rs`, `crates/rusolve-cli/src/diagnose.rs`, `crates/rusolve-cli/src/ekk.rs`, `crates/rusolve-cli/src/envelope.rs` (+58 more) |
-| `objective_bound` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_iis_api.rs`, `crates/rusolve-ekk/src/lp_data/highs_presolve.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part1.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part2.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs` (+6 more) |
+| `time_limit` | `crates/rusolve-cli/src/api.rs`, `crates/rusolve-cli/src/conic_solve.rs`, `crates/rusolve-cli/src/cp_sched.rs`, `crates/rusolve-cli/src/cp_solve.rs`, `crates/rusolve-cli/src/cpsat_solve.rs`, `crates/rusolve-cli/src/diagnose.rs` (+69 more) |
+| `objective_bound` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_iis_api.rs`, `crates/rusolve-ekk/src/lp_data/highs_presolve.rs`, `crates/rusolve-ekk/src/mip/cover_ls/submip.rs`, `crates/rusolve-ekk/src/mip/cover_ls/tests.rs`, `crates/rusolve-ekk/src/mip/fcnd_ls/polish.rs` (+9 more) |
 | `objective_target` | `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs`, `crates/rusolve-ekk/src/simplex/primal/solve.rs` |
-| `threads` | `crates/rusolve-cli/src/api.rs`, `crates/rusolve-cli/src/commands.rs`, `crates/rusolve-cli/src/cpsat_solve.rs`, `crates/rusolve-cli/src/ekk.rs`, `crates/rusolve-cli/src/envelope.rs`, `crates/rusolve-cli/src/feasrelax.rs` (+22 more) |
-| `random_seed` | `crates/rusolve-cli/src/api.rs`, `crates/rusolve-cli/src/cpsat_solve.rs`, `crates/rusolve-cli/src/ekk.rs`, `crates/rusolve-cli/src/mcp_tools.rs`, `crates/rusolve-cli/src/tune.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs` (+20 more) |
-| `parallel` | `crates/rusolve-ekk/src/ipm/hipo/ipm/factor_highs_solver/choose.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/factor_highs_solver/parallel.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/mod.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/output.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs` |
+| `threads` | `crates/rusolve-cli/src/api.rs`, `crates/rusolve-cli/src/commands.rs`, `crates/rusolve-cli/src/cpsat_solve.rs`, `crates/rusolve-cli/src/ekk.rs`, `crates/rusolve-cli/src/envelope.rs`, `crates/rusolve-cli/src/feasrelax.rs` (+27 more) |
+| `random_seed` | `crates/rusolve-cli/src/api.rs`, `crates/rusolve-cli/src/cp_sched.rs`, `crates/rusolve-cli/src/cpsat_solve.rs`, `crates/rusolve-cli/src/ekk.rs`, `crates/rusolve-cli/src/mcp_tools.rs`, `crates/rusolve-cli/src/tune.rs` (+26 more) |
+| `parallel` | `crates/rusolve-ekk/src/ipm/hipo/ipm/factor_highs_solver/choose.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/factor_highs_solver/parallel.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/mod.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/output.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/fcnd_ls/flow.rs` (+1 more) |
 | `highs_debug_level` | `crates/rusolve-ekk/src/lp_data/highs_presolve.rs`, `crates/rusolve-ekk/src/lp_data/highs_run.rs`, `crates/rusolve-ekk/src/lp_data/highs_solve.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs`, `crates/rusolve-ekk/src/simplex/dual/phases.rs`, `crates/rusolve-ekk/src/simplex/ekk/iterate.rs` (+4 more) |
 | `highs_analysis_level` | `crates/rusolve-ekk/src/ipm/hipo_wrapper/mod.rs`, `crates/rusolve-ekk/src/ipm/ipx_wrapper.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/lp_scale.rs` |
 | `allow_unbounded_or_infeasible` | `crates/rusolve-ekk/src/lp_data/highs_presolve.rs`, `crates/rusolve-ekk/src/lp_data/highs_rays.rs`, `crates/rusolve-ekk/src/lp_data/highs_run.rs`, `crates/rusolve-ekk/src/lp_data/highs_solve.rs`, `crates/rusolve-ekk/src/simplex/ekk/solve.rs` |
-| `presolve` | `crates/rusolve-cli/src/ekk.rs`, `crates/rusolve-cli/src/ekk_seq.rs`, `crates/rusolve-cli/src/main.rs`, `crates/rusolve-cli/src/mip_highs.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_iis_api.rs` (+33 more) |
-| `solver` | `crates/rusolve-cli/src/ekk.rs`, `crates/rusolve-cli/src/miqp_solve.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_lp_concurrent.rs`, `crates/rusolve-ekk/src/lp_data/highs_presolve.rs`, `crates/rusolve-ekk/src/lp_data/highs_qp.rs` (+8 more) |
+| `presolve` | `crates/rusolve-cli/src/ekk.rs`, `crates/rusolve-cli/src/ekk_seq.rs`, `crates/rusolve-cli/src/main.rs`, `crates/rusolve-cli/src/mip_highs.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_iis_api.rs` (+36 more) |
+| `solver` | `crates/rusolve-cli/src/ekk.rs`, `crates/rusolve-cli/src/miqp_solve.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_lp_concurrent.rs`, `crates/rusolve-ekk/src/lp_data/highs_presolve.rs`, `crates/rusolve-ekk/src/lp_data/highs_qp.rs` (+11 more) |
 | `run_crossover` | `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/mod.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/newton.rs`, `crates/rusolve-ekk/src/ipm/hipo_wrapper/report.rs`, `crates/rusolve-ekk/src/ipm/ipx/control.rs`, `crates/rusolve-ekk/src/ipm/ipx/lp_solver.rs`, `crates/rusolve-ekk/src/ipm/ipx_wrapper.rs` (+6 more) |
 | `use_implied_bounds_from_presolve` | `crates/rusolve-ekk/src/presolve/hpresolve/run.rs` |
 | `lp_presolve_requires_basis_postsolve` | `crates/rusolve-ekk/src/lp_data/highs_presolve.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/parallel.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/presolve_loop.rs` |
-| `presolve_reduction_limit` | `crates/rusolve-ekk/src/lp_data/highs_presolve_api.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/aggregator.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/clique_update.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/col_stuffing.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/dual_fixing.rs` (+9 more) |
+| `presolve_reduction_limit` | `crates/rusolve-ekk/src/lp_data/highs_presolve_api.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/aggregator.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/clique_update.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/col_stuffing.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/dual_fixing.rs` (+10 more) |
 | `restart_presolve_reduction_limit` | `crates/rusolve-ekk/src/mip/mip_solver_data/part2.rs` |
 | `presolve_substitution_maxfillin` | `crates/rusolve-ekk/src/presolve/hpresolve/aggregator.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/csx.rs` |
-| `presolve_rule_off` | `crates/rusolve-ekk/src/presolve/hpresolve/presolve_h16.rs`, `crates/rusolve-ekk/src/presolve/hpresolve_analysis.rs` |
+| `presolve_rule_off` | `crates/rusolve-ekk/src/mip/cover_ls/submip.rs`, `crates/rusolve-ekk/src/mip/cover_ls/tests.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/presolve_h16.rs`, `crates/rusolve-ekk/src/presolve/hpresolve_analysis.rs` |
 | `presolve_rule_test` | `crates/rusolve-ekk/src/presolve/hpresolve/col_stuffing.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/fourier_motzkin.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/initial_sweep_h16.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/presolve_h16.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/presolve_loop.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/sparsify.rs` |
 | `presolve_rule_logging` | `crates/rusolve-ekk/src/presolve/hpresolve/presolve_loop.rs`, `crates/rusolve-ekk/src/presolve/hpresolve_analysis.rs` |
 | `presolve_remove_slacks` | `crates/rusolve-ekk/src/presolve/hpresolve/presolve_loop.rs` |
 | `presolve_pivot_threshold` | `crates/rusolve-ekk/src/presolve/hpresolve/aggregator.rs` |
-| `mip_feasibility_tolerance` | `crates/rusolve-cli/src/api.rs`, `crates/rusolve-cli/src/check.rs`, `crates/rusolve-cli/src/cp_solve.rs`, `crates/rusolve-cli/src/cpsat_solve.rs`, `crates/rusolve-cli/src/features.rs`, `crates/rusolve-cli/src/mcp_tools.rs` (+29 more) |
+| `mip_feasibility_tolerance` | `crates/rusolve-cli/src/api.rs`, `crates/rusolve-cli/src/check.rs`, `crates/rusolve-cli/src/cp_solve.rs`, `crates/rusolve-cli/src/cpsat_solve.rs`, `crates/rusolve-cli/src/features.rs`, `crates/rusolve-cli/src/mcp_tools.rs` (+30 more) |
 | `mip_detect_symmetry` | `crates/rusolve-cli/src/profile.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part1.rs`, `crates/rusolve-ekk/src/mip/primal_heuristics/part1.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/sub_mip_s6.rs` |
 | `mip_allow_restart` | `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part2.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/sub_mip_s6.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs` |
-| `mip_max_nodes` | `crates/rusolve-cli/src/api.rs`, `crates/rusolve-cli/src/ekk.rs`, `crates/rusolve-cli/src/envelope.rs`, `crates/rusolve-cli/src/features.rs`, `crates/rusolve-cli/src/mcp_tools.rs`, `crates/rusolve-cli/src/mip_highs.rs` (+9 more) |
+| `mip_max_nodes` | `crates/rusolve-cli/src/api.rs`, `crates/rusolve-cli/src/ekk.rs`, `crates/rusolve-cli/src/envelope.rs`, `crates/rusolve-cli/src/features.rs`, `crates/rusolve-cli/src/mcp_tools.rs`, `crates/rusolve-cli/src/mip_highs.rs` (+14 more) |
 | `mip_max_stall_nodes` | `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/primal_heuristics/part1.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/sub_mip_s6.rs` |
 | `mip_max_start_nodes` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_complete_solution.rs` |
-| `mip_debug_solution_file` | `crates/rusolve-cli/src/mip_highs.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/debug_sol.rs` |
+| `mip_debug_solution_file` | `crates/rusolve-cli/src/mip_highs.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs`, `crates/rusolve-ekk/src/mip/debug_sol.rs` |
+| `mip_branch_oracle_file` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs`, `crates/rusolve-ekk/src/mip/branch_oracle.rs` |
+| `mip_branch_oracle_log` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs`, `crates/rusolve-ekk/src/mip/branch_oracle.rs` |
+| `mip_node_trace_file` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs` |
 | `mip_improving_solution_save` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs` |
 | `mip_improving_solution_report_sparse` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs` |
-| `mip_improving_solution_file` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/race.rs` |
+| `mip_improving_solution_file` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/race.rs` |
 | `mip_root_presolve_only` | `crates/rusolve-ekk/src/mip/lp_relaxation/part2.rs`, `crates/rusolve-ekk/src/mip/ls_int_lp_repair.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part2.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs`, `crates/rusolve-ekk/src/mip/primal_heuristics/part1.rs`, `crates/rusolve-ekk/src/mip/primal_heuristics/part2.rs` (+1 more) |
 | `mip_lifting_for_probing` | `crates/rusolve-ekk/src/presolve/hpresolve/mip_probing.rs` |
 | `mip_max_leaves` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs`, `crates/rusolve-ekk/src/mip/primal_heuristics/part1.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/sub_mip_s6.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs` |
@@ -771,13 +774,13 @@ An option is read where its field is accessed (`<expr>.<option>`) outside the op
 | `mip_report_level` | `crates/rusolve-ekk/src/mip/mip_solver_data/part1.rs` |
 | `mip_heuristic_effort` | `crates/rusolve-cli/src/profile.rs`, `crates/rusolve-ekk/src/mip/conflict_resolution/output.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part1.rs`, `crates/rusolve-ekk/src/mip/primal_heuristics/part1.rs`, `crates/rusolve-ekk/src/mip/race.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/sub_mip_s6.rs` (+5 more) |
 | `mip_heuristic_run_feasibility_jump` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/conflict_resolution/output.rs`, `crates/rusolve-ekk/src/mip/fpr_local_mip/tests_e2e.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/tests_e2e.rs`, `crates/rusolve-ekk/src/mip/search/part1.rs` (+4 more) |
-| `mip_heuristic_run_rins` | `crates/rusolve-ekk/src/mip/conflict_resolution/output.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/sub_mip_s6.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/tests_e2e.rs`, `crates/rusolve-ekk/src/mip/search/part1.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs` (+2 more) |
-| `mip_heuristic_run_rens` | `crates/rusolve-ekk/src/mip/conflict_resolution/output.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/sub_mip_s6.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/tests_e2e.rs`, `crates/rusolve-ekk/src/mip/search/part1.rs` (+3 more) |
-| `mip_heuristic_run_root_reduced_cost` | `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/tests_e2e.rs`, `crates/rusolve-ekk/src/mip/search/part1.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs`, `crates/rusolve-ekk/src/mip/symmetry_dynamic/tests_e2e.rs` |
+| `mip_heuristic_run_rins` | `crates/rusolve-ekk/src/mip/conflict_resolution/output.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/primal_heuristics/part1.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/sub_mip_s6.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/tests_e2e.rs`, `crates/rusolve-ekk/src/mip/search/part1.rs` (+3 more) |
+| `mip_heuristic_run_rens` | `crates/rusolve-ekk/src/mip/conflict_resolution/output.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs`, `crates/rusolve-ekk/src/mip/primal_heuristics/part1.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/sub_mip_s6.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/tests_e2e.rs` (+4 more) |
+| `mip_heuristic_run_root_reduced_cost` | `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs`, `crates/rusolve-ekk/src/mip/primal_heuristics/part1.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/tests_e2e.rs`, `crates/rusolve-ekk/src/mip/search/part1.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs`, `crates/rusolve-ekk/src/mip/symmetry_dynamic/tests_e2e.rs` |
 | `mip_heuristic_run_zi_round` | `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/tests_e2e.rs`, `crates/rusolve-ekk/src/mip/search/part1.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs`, `crates/rusolve-ekk/src/mip/symmetry_dynamic/tests_e2e.rs` |
 | `mip_heuristic_run_shifting` | `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/tests_e2e.rs`, `crates/rusolve-ekk/src/mip/search/part1.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs`, `crates/rusolve-ekk/src/mip/symmetry_dynamic/tests_e2e.rs` |
 | `mip_allow_cut_separation_at_nodes` | `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/sub_mip_s6.rs` |
-| `mip_rel_gap` | `crates/rusolve-cli/src/cpsat_solve.rs`, `crates/rusolve-cli/src/misocp_solve.rs`, `crates/rusolve-cli/src/tune.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part2.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs` (+4 more) |
+| `mip_rel_gap` | `crates/rusolve-cli/src/cpsat_solve.rs`, `crates/rusolve-cli/src/misocp_solve.rs`, `crates/rusolve-cli/src/tune.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs`, `crates/rusolve-ekk/src/mip/cover_ls/submip.rs` (+8 more) |
 | `mip_abs_gap` | `crates/rusolve-cli/src/cpsat_solve.rs`, `crates/rusolve-cli/src/tune.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part2.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs`, `crates/rusolve-ekk/src/mip/mip_worker.rs` (+3 more) |
 | `mip_min_logging_interval` | `crates/rusolve-ekk/src/mip/mip_solver_data/part2.rs` |
 | `mip_lp_solver` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/lp_relaxation/part2.rs` |
@@ -856,7 +859,7 @@ An option is read where its field is accessed (`<expr>.<option>`) outside the op
 | `h16_obj_cdouble` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_lp_fold.rs`, `crates/rusolve-ekk/src/lp_data/highs_presolve_api.rs`, `crates/rusolve-ekk/src/lp_data/highs_qp.rs`, `crates/rusolve-ekk/src/lp_data/presolve_support.rs` |
 | `h16_parallel_rows` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/parallel.rs` |
 | `h16_postsolve_basis_check` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_presolve.rs` |
-| `h16_presolve_rules` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/col_presolve.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/parallel.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/presolve_loop.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/run.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/setup.rs` (+2 more) |
+| `h16_presolve_rules` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/col_presolve.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/mip_dominated.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/parallel.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/presolve_loop.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/run.rs` (+3 more) |
 | `presolve_mode` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/presolve_h16.rs` |
 | `presolve_fm_obj_reformulation` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/fourier_motzkin.rs` |
 | `h16_row_duals` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/aggregator.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/csx.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/mip_stubs.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/parallel.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/row_presolve.rs` (+3 more) |
@@ -885,6 +888,7 @@ An option is read where its field is accessed (`<expr>.<option>`) outside the op
 | `mip_cut_selection_hybrid` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/race.rs`, `crates/rusolve-ekk/src/mip/separation.rs` |
 | `mip_knapsack_cover_sepa` | `crates/rusolve-ekk/src/mip/separation.rs` |
 | `mip_dff_separator` | `crates/rusolve-ekk/src/mip/separation.rs` |
+| `mip_modk_sepa_off` | `crates/rusolve-ekk/src/mip/separation.rs` |
 | `mip_lp_skip_refactor_check` | `crates/rusolve-ekk/src/mip/lp_relaxation/part1.rs` |
 | `mip_lp_keep_dse_weights` | `crates/rusolve-ekk/src/mip/lp_relaxation/mod.rs`, `crates/rusolve-ekk/src/mip/lp_relaxation/part1.rs`, `crates/rusolve-ekk/src/mip/lp_relaxation/part2.rs`, `crates/rusolve-ekk/src/simplex/ekk/clear.rs`, `crates/rusolve-ekk/src/simplex/ekk/dse_keep.rs`, `crates/rusolve-ekk/src/simplex/ekk/solve.rs` |
 | `miqp_oa` | only the option tables |
@@ -895,6 +899,8 @@ An option is read where its field is accessed (`<expr>.<option>`) outside the op
 | `misocp_oa_no_polish` | only the option tables |
 | `misocp_oa_lazy_only` | only the option tables |
 | `mip_engine` | `crates/rusolve-cli/src/cp_solve.rs`, `crates/rusolve-cli/src/cpsat_solve.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs` |
+| `mip_cp_sched_start` | `crates/rusolve-cli/src/cp_solve.rs` |
+| `mip_cp_sched_start_time` | `crates/rusolve-cli/src/cp_sched.rs` |
 | `mip_tableau_loosen` | `crates/rusolve-ekk/src/mip/tableau_separator.rs` |
 | `mip_tableau_loosen_auto` | `crates/rusolve-ekk/src/mip/tableau_separator.rs` |
 | `mip_ti_precedence_sepa` | `crates/rusolve-ekk/src/mip/machine_sched_separator.rs`, `crates/rusolve-ekk/src/mip/separation.rs`, `crates/rusolve-ekk/src/mip/ti_precedence_separator.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/xor_gf2.rs` |
@@ -917,13 +923,27 @@ An option is read where its field is accessed (`<expr>.<option>`) outside the op
 | `mip_plunge_max_nodes` | `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs` |
 | `mip_plunge_bestbound_freq` | `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs` |
 | `mip_rens_min_fixing_rate` | `crates/rusolve-ekk/src/mip/primal_heuristics/part1.rs` |
+| `mip_submip_nested_lns` | `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/primal_heuristics/part1.rs` |
+| `mip_submip_heuristic_effort` | `crates/rusolve-ekk/src/mip/primal_heuristics/part1.rs` |
+| `mip_degenerate_duals_quota` | `crates/rusolve-ekk/src/mip/lp_relaxation/part1.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs` |
+| `mip_lns_node_quot` | `crates/rusolve-ekk/src/mip/mip_solver.rs` |
 | `mip_node_sepa_maxbounddist` | `crates/rusolve-ekk/src/mip/mip_solver.rs` |
 | `mip_node_sepa_freq` | `crates/rusolve-ekk/src/mip/mip_solver.rs` |
 | `mip_node_sepa_pool_only` | `crates/rusolve-ekk/src/mip/mip_solver.rs` |
-| `mip_node_sepa_max_rounds` | `crates/rusolve-ekk/src/mip/search/part2.rs`, `crates/rusolve-ekk/src/mip/separation.rs` |
+| `mip_node_sepa_max_rounds` | `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs`, `crates/rusolve-ekk/src/mip/separation.rs` |
+| `mip_node_sepa_stall_rounds` | `crates/rusolve-ekk/src/mip/search/part2.rs`, `crates/rusolve-ekk/src/mip/separation.rs` |
+| `mip_node_sepa_stall_gap` | `crates/rusolve-ekk/src/mip/search/part2.rs`, `crates/rusolve-ekk/src/mip/separation.rs` |
+| `mip_node_sepa_cap_depth` | `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs` |
+| `mip_node_sepa_cap_bounddist` | `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs` |
 | `mip_node_install_basis` | `crates/rusolve-ekk/src/mip/lp_relaxation/mod.rs`, `crates/rusolve-ekk/src/mip/lp_relaxation/part1.rs`, `crates/rusolve-ekk/src/mip/search/part1.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs` |
 | `mip_node_rounding` | `crates/rusolve-ekk/src/mip/mip_solver_report.rs`, `crates/rusolve-ekk/src/mip/search/part2.rs` |
 | `mip_node_rounding_polish` | `crates/rusolve-ekk/src/mip/search/part2.rs` |
+| `mip_relax_fix` | `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs` |
+| `mip_relax_fix_index` | `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs` |
+| `mip_relax_fix_window` | `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs` |
+| `mip_relax_fix_overlap` | `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs` |
+| `mip_relax_fix_time_frac` | `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs` |
+| `mip_relax_fix_future` | `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs` |
 | `mip_heuristic_run_oneopt` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part2.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/driver.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/tests_e2e.rs` |
 | `mip_heuristic_run_crossover` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part2.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/alns.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/driver.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/mod.rs` (+1 more) |
 | `mip_heuristic_run_fpr` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/feasibility_jump.rs`, `crates/rusolve-ekk/src/mip/fpr_local_mip/driver.rs`, `crates/rusolve-ekk/src/mip/fpr_local_mip/tests_e2e.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/mip_dominated.rs` |
@@ -939,6 +959,38 @@ An option is read where its field is accessed (`<expr>.<option>`) outside the op
 | `mip_orbitope_root_fix` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs` |
 | `mip_orbitope_full_fix` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs` |
 | `mip_shift_and_propagate` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs` |
+| `mip_prod_ls` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs`, `crates/rusolve-ekk/src/mip/prod_ls/mod.rs` |
+| `mip_assign_ls` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs`, `crates/rusolve-ekk/src/mip/prod_ls/mod.rs` |
+| `mip_assign_ls_construct` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs`, `crates/rusolve-ekk/src/mip/prod_ls/mod.rs` |
+| `mip_assign_ls_penalty` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs`, `crates/rusolve-ekk/src/mip/prod_ls/mod.rs` |
+| `mip_assign_ls_eject` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs`, `crates/rusolve-ekk/src/mip/prod_ls/mod.rs` |
+| `mip_assign_ls_empty` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs`, `crates/rusolve-ekk/src/mip/prod_ls/mod.rs` |
+| `mip_assign_ls_ruin` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs`, `crates/rusolve-ekk/src/mip/prod_ls/mod.rs` |
+| `mip_route_ls` | `crates/rusolve-ekk/src/mip/mip_solver_report.rs`, `crates/rusolve-ekk/src/mip/route_ls/mod.rs` |
+| `mip_route_ls_work` | `crates/rusolve-ekk/src/mip/route_ls/mod.rs` |
+| `mip_route_ls_inter` | `crates/rusolve-ekk/src/mip/route_ls/mod.rs` |
+| `mip_route_ls_rerun` | `crates/rusolve-ekk/src/mip/route_ls/mod.rs` |
+| `mip_class_heur_first` | `crates/rusolve-ekk/src/mip/mip_solver.rs` |
+| `mip_class_heur_skip_fj` | `crates/rusolve-ekk/src/mip/mip_solver.rs` |
+| `mip_route_ls_orig` | `crates/rusolve-ekk/src/mip/route_ls/mod.rs` |
+| `mip_fcnd_ls` | `crates/rusolve-ekk/src/mip/fcnd_ls/mod.rs`, `crates/rusolve-ekk/src/mip/fcnd_ls/polish.rs`, `crates/rusolve-ekk/src/mip/fcnd_ls/tests.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs` |
+| `mip_fcnd_ls_work` | `crates/rusolve-ekk/src/mip/fcnd_ls/mod.rs` |
+| `mip_fcnd_ls_memory` | `crates/rusolve-ekk/src/mip/fcnd_ls/mod.rs`, `crates/rusolve-ekk/src/mip/fcnd_ls/polish.rs` |
+| `mip_fcnd_ls_capscale` | `crates/rusolve-ekk/src/mip/fcnd_ls/mod.rs`, `crates/rusolve-ekk/src/mip/fcnd_ls/polish.rs` |
+| `mip_fcnd_ls_polish` | `crates/rusolve-ekk/src/mip/fcnd_ls/mod.rs`, `crates/rusolve-ekk/src/mip/fcnd_ls/polish.rs` |
+| `mip_fcnd_ls_relbudget` | `crates/rusolve-ekk/src/mip/fcnd_ls/mod.rs` |
+| `mip_fcnd_ls_skip_nh` | `crates/rusolve-ekk/src/mip/fcnd_ls/mod.rs`, `crates/rusolve-ekk/src/mip/fcnd_ls/tests.rs` |
+| `mip_fcnd_ls_cold` | `crates/rusolve-ekk/src/mip/fcnd_ls/mod.rs`, `crates/rusolve-ekk/src/mip/fcnd_ls/tests.rs` |
+| `mip_cover_ls` | `crates/rusolve-ekk/src/mip/cover_ls/mod.rs`, `crates/rusolve-ekk/src/mip/cover_ls/submip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs` |
+| `mip_cover_ls_work` | `crates/rusolve-ekk/src/mip/cover_ls/mod.rs` |
+| `mip_cover_ls_lagr` | `crates/rusolve-ekk/src/mip/cover_ls/mod.rs`, `crates/rusolve-ekk/src/mip/cover_ls/submip.rs` |
+| `mip_cover_ls_wls` | `crates/rusolve-ekk/src/mip/cover_ls/mod.rs`, `crates/rusolve-ekk/src/mip/cover_ls/submip.rs` |
+| `mip_cover_ls_kernel` | `crates/rusolve-ekk/src/mip/cover_ls/mod.rs`, `crates/rusolve-ekk/src/mip/cover_ls/submip.rs` |
+| `mip_cover_ls_stall` | `crates/rusolve-ekk/src/mip/cover_ls/mod.rs` |
+| `mip_cover_ls_kernel_pay` | `crates/rusolve-ekk/src/mip/cover_ls/mod.rs` |
+| `mip_cover_ls_sub_probing_off` | `crates/rusolve-ekk/src/mip/cover_ls/mod.rs` |
+| `mip_cover_ls_negcost` | `crates/rusolve-ekk/src/mip/cover_ls/mod.rs` |
+| `mip_cover_ls_pre` | `crates/rusolve-ekk/src/mip/cover_ls/mod.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs` |
 | `mip_proximity` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part2.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs`, `crates/rusolve-ekk/src/mip/primal_heuristics/part1.rs`, `crates/rusolve-ekk/src/mip/race.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/proximity.rs` (+1 more) |
 | `mip_improve_early` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part2.rs` |
 | `mip_primal_stall` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part2.rs`, `crates/rusolve-ekk/src/mip/mip_solver_report.rs`, `crates/rusolve-ekk/src/mip/scip_heuristics/proximity.rs` |
@@ -957,17 +1009,18 @@ An option is read where its field is accessed (`<expr>.<option>`) outside the op
 | `mip_first_inc_root` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs` |
 | `mip_lattice_kernel` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_lattice.rs` |
 | `mip_presolve_probing_cap` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/mip_probing.rs` |
+| `mip_presolve_probing_off` | `crates/rusolve-ekk/src/presolve/hpresolve/mip_probing.rs` |
 | `mip_presolve_domcol_full` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/mip_dominated.rs` |
 | `mip_presolve_probing_useless` | `crates/rusolve-ekk/src/presolve/hpresolve/mip_probing.rs` |
 | `mip_conflict_off_mask` | `crates/rusolve-ekk/src/mip/cut_generation.rs`, `crates/rusolve-ekk/src/mip/domain/stack.rs` |
 | `mip_redcost_proof_uncapped` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/redcost_fixing.rs` |
 | `mip_root_stall_scip` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs` |
 | `mip_heur_lp_quota` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/mip_solver_data/part3.rs` |
-| `mip_racing_threads` | `crates/rusolve-ekk/src/lp_data/highs_run.rs`, `crates/rusolve-ekk/src/mip/race.rs` |
+| `mip_racing_threads` | `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs`, `crates/rusolve-ekk/src/lp_data/highs_run.rs`, `crates/rusolve-ekk/src/mip/cover_ls/submip.rs`, `crates/rusolve-ekk/src/mip/fcnd_ls/polish.rs`, `crates/rusolve-ekk/src/mip/race.rs` |
 | `mip_root_lp_concurrent` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/mip/lp_relaxation/part2.rs`, `crates/rusolve-ekk/src/mip/mip_solver.rs` |
-| `solve_relaxation` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_presolve_api.rs`, `crates/rusolve-ekk/src/lp_data/highs_rays.rs`, `crates/rusolve-ekk/src/lp_data/highs_run.rs`, `crates/rusolve-ekk/src/lp_data/highs_set_solution.rs`, `crates/rusolve-ekk/src/lp_data/highs_solution.rs` (+2 more) |
-| `user_objective_scale` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_solve.rs`, `crates/rusolve-ekk/src/lp_data/highs_user_scale.rs`, `crates/rusolve-ekk/src/model/highs_hessian_utils/normalise.rs` |
-| `user_bound_scale` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_solve.rs`, `crates/rusolve-ekk/src/lp_data/highs_user_scale.rs`, `crates/rusolve-ekk/src/model/highs_hessian_utils/normalise.rs` |
+| `solve_relaxation` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_presolve_api.rs`, `crates/rusolve-ekk/src/lp_data/highs_rays.rs`, `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs`, `crates/rusolve-ekk/src/lp_data/highs_run.rs`, `crates/rusolve-ekk/src/lp_data/highs_set_solution.rs` (+3 more) |
+| `user_objective_scale` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs`, `crates/rusolve-ekk/src/lp_data/highs_solve.rs`, `crates/rusolve-ekk/src/lp_data/highs_user_scale.rs`, `crates/rusolve-ekk/src/model/highs_hessian_utils/normalise.rs` |
+| `user_bound_scale` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_relax_fix.rs`, `crates/rusolve-ekk/src/lp_data/highs_solve.rs`, `crates/rusolve-ekk/src/lp_data/highs_user_scale.rs`, `crates/rusolve-ekk/src/model/highs_hessian_utils/normalise.rs` |
 | `blend_multi_objectives` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_multi_objective.rs` |
 | `use_warm_start` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_run.rs` |
 | `log_file` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs` |
@@ -1001,6 +1054,7 @@ An option is read where its field is accessed (`<expr>.<option>`) outside the op
 | `lp_ipx_no_drop` | `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/newton.rs`, `crates/rusolve-ekk/src/ipm/ipx_wrapper.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs` |
 | `lp_ipx_soft_drop` | `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/newton.rs`, `crates/rusolve-ekk/src/ipm/ipx_wrapper.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs` |
 | `presolve_dep_eq_fixed_budget` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/aggregator.rs` |
+| `presolve_cdouble_renorm` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_presolve_api.rs`, `crates/rusolve-ekk/src/lp_data/highs_run.rs`, `crates/rusolve-ekk/src/presolve/hpresolve/mip_stubs.rs` |
 | `lp_dualize_auto` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_lp_fold.rs`, `crates/rusolve-ekk/src/simplex/happ.rs` |
 | `ipm_hipo_fast_blas` | `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/mod.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs` |
 | `ipm_hipo_cache_perm` | `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/mod.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs` |
@@ -1043,7 +1097,7 @@ An option is read where its field is accessed (`<expr>.<option>`) outside the op
 | `simplex_scale_strategy` | `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/lp_scale.rs` |
 | `simplex_dual_edge_weight_strategy` | `crates/rusolve-ekk/src/simplex/ekk/control.rs`, `crates/rusolve-ekk/src/simplex/ekk/solve.rs` |
 | `simplex_primal_edge_weight_strategy` | `crates/rusolve-ekk/src/lp_data/highs_qp.rs`, `crates/rusolve-ekk/src/simplex/primal/solve.rs` |
-| `simplex_iteration_limit` | `crates/rusolve-cli/src/ekk.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_iis_api.rs`, `crates/rusolve-ekk/src/lp_data/highs_presolve.rs`, `crates/rusolve-ekk/src/simplex/ekk/solve_return.rs`, `crates/rusolve-mip/src/engine/ekk.rs` |
+| `simplex_iteration_limit` | `crates/rusolve-cli/src/ekk.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_iis_api.rs`, `crates/rusolve-ekk/src/lp_data/highs_presolve.rs`, `crates/rusolve-ekk/src/mip/cover_ls/submip.rs`, `crates/rusolve-ekk/src/mip/fcnd_ls/polish.rs` (+2 more) |
 | `simplex_update_limit` | `crates/rusolve-ekk/src/simplex/ekk/factor.rs`, `crates/rusolve-ekk/src/simplex/ekk/solve.rs` |
 | `simplex_min_concurrency` | `crates/rusolve-ekk/src/lp_data/highs_postsolve.rs`, `crates/rusolve-ekk/src/lp_data/highs_presolve.rs`, `crates/rusolve-ekk/src/simplex/ekk/factor.rs` |
 | `simplex_max_concurrency` | `crates/rusolve-ekk/src/lp_data/highs_postsolve.rs`, `crates/rusolve-ekk/src/lp_data/highs_presolve.rs`, `crates/rusolve-ekk/src/simplex/dual/iterate.rs`, `crates/rusolve-ekk/src/simplex/ekk/factor.rs` |
@@ -1065,10 +1119,10 @@ An option is read where its field is accessed (`<expr>.<option>`) outside the op
 | `allowed_matrix_scale_factor` | `crates/rusolve-ekk/src/lp_data/highs_api_cols.rs`, `crates/rusolve-ekk/src/lp_data/highs_interface_rows.rs`, `crates/rusolve-ekk/src/lp_data/lp_scale.rs` |
 | `simplex_dualize_strategy` | `crates/rusolve-ekk/src/simplex/happ.rs` |
 | `simplex_permute_strategy` | `crates/rusolve-ekk/src/simplex/happ.rs` |
-| `factor_pivot_threshold` | `crates/rusolve-ekk/src/lp_data/highs_presolve.rs`, `crates/rusolve-ekk/src/simplex/dual/iterate.rs`, `crates/rusolve-ekk/src/simplex/ekk/clear.rs`, `crates/rusolve-ekk/src/simplex/ekk/iterate.rs`, `crates/rusolve-ekk/src/simplex/ekk/solve.rs` |
+| `factor_pivot_threshold` | `crates/rusolve-ekk/src/lp_data/highs_presolve.rs`, `crates/rusolve-ekk/src/simplex/dual/iterate.rs`, `crates/rusolve-ekk/src/simplex/ekk/clear.rs`, `crates/rusolve-ekk/src/simplex/ekk/factor.rs`, `crates/rusolve-ekk/src/simplex/ekk/iterate.rs`, `crates/rusolve-ekk/src/simplex/ekk/solve.rs` |
 | `factor_pivot_tolerance` | `crates/rusolve-ekk/src/simplex/nla/nla.rs` |
-| `output_flag` | `crates/rusolve-cli/src/check.rs`, `crates/rusolve-cli/src/feasrelax.rs`, `crates/rusolve-cli/src/mip_highs.rs`, `crates/rusolve-cli/src/miqp_solve.rs`, `crates/rusolve-cli/src/misocp_solve.rs`, `crates/rusolve-cli/src/profile.rs` (+68 more) |
-| `log_to_console` | `crates/rusolve-cli/src/check.rs`, `crates/rusolve-cli/src/feasrelax.rs`, `crates/rusolve-cli/src/profile.rs`, `crates/rusolve-ekk/src/io/highs_io.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/mod.rs`, `crates/rusolve-ekk/src/ipm/ipx_wrapper.rs` (+7 more) |
+| `output_flag` | `crates/rusolve-cli/src/check.rs`, `crates/rusolve-cli/src/feasrelax.rs`, `crates/rusolve-cli/src/mip_highs.rs`, `crates/rusolve-cli/src/miqp_solve.rs`, `crates/rusolve-cli/src/misocp_solve.rs`, `crates/rusolve-cli/src/profile.rs` (+74 more) |
+| `log_to_console` | `crates/rusolve-cli/src/check.rs`, `crates/rusolve-cli/src/feasrelax.rs`, `crates/rusolve-cli/src/profile.rs`, `crates/rusolve-ekk/src/io/highs_io.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/mod.rs`, `crates/rusolve-ekk/src/ipm/ipx_wrapper.rs` (+12 more) |
 | `log_dev_level` | `crates/rusolve-ekk/src/io/highs_io.rs`, `crates/rusolve-ekk/src/ipm/hipo/auxiliary/logger.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/mod.rs`, `crates/rusolve-ekk/src/ipm/ipx_wrapper.rs`, `crates/rusolve-ekk/src/lp_data/highs_api_mip.rs`, `crates/rusolve-ekk/src/lp_data/highs_iis/part4.rs` (+12 more) |
 | `timeless_log` | `crates/rusolve-ekk/src/ipm/hipo/ipm/factor_highs_solver/mod.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/mod.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/newton.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/output.rs`, `crates/rusolve-ekk/src/ipm/ipx/control.rs`, `crates/rusolve-ekk/src/ipm/ipx/ipm/part2.rs` (+9 more) |
-| `log_options` | `crates/rusolve-cli/src/check.rs`, `crates/rusolve-cli/src/mip_highs.rs`, `crates/rusolve-ekk/src/io/highs_io.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/mod.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/newton.rs`, `crates/rusolve-ekk/src/ipm/hipo_wrapper/mod.rs` (+117 more) |
+| `log_options` | `crates/rusolve-cli/src/check.rs`, `crates/rusolve-cli/src/cp_solve.rs`, `crates/rusolve-cli/src/mip_highs.rs`, `crates/rusolve-ekk/src/io/highs_io.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/mod.rs`, `crates/rusolve-ekk/src/ipm/hipo/ipm/solver/newton.rs` (+119 more) |

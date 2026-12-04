@@ -70,6 +70,20 @@ pub struct HighsSearch {
     /// rusolve `mip_plunge_quot`: set by `dive` when it stops because the new child's lower
     /// bound is above the plunge bound; the main loop then ends the plunge. No C++ counterpart.
     pub(crate) plunge_bound_stop: bool,
+    /// rusolve `mip_branch_oracle_file` (priority mode, `mip/branch_oracle.rs`): the fractional
+    /// candidates the next `select_branching_candidate` may choose; empty = all. No C++
+    /// counterpart.
+    pub(crate) oracle_mask: Vec<bool>,
+    /// rusolve `mip_node_trace_file` (`mip/node_trace.rs`), reporting only: the candidate scores
+    /// of the last final selection and which candidates had reliable pseudocosts before strong
+    /// branching. Empty while the trace is off. No C++ counterpart.
+    pub(crate) tr_scores: Vec<(HighsInt, f64)>,
+    pub(crate) tr_init_rel: Vec<bool>,
+    /// rusolve `mip_node_trace_file`: component times of the evaluation in progress.
+    pub(crate) tr_tm: [u64; crate::mip::node_trace::NCOMP],
+    /// rusolve `mip_node_trace_file`: the trace ids the next `stash_node_to_processed` node
+    /// carries (the 1.16 counterpart of `HighsNodeQueue::next_trace`).
+    pub(crate) tr_next: [i64; 2],
 }
 
 /// HiGHS: C++ plain `enum ReliableFlags` nested in `HighsSearch` (values are associated consts).
@@ -164,6 +178,9 @@ pub struct HighsSearch_NodeData {
     pub(crate) s3_path: Option<Arc<S3PathNode>>,
     /// rusolve mip_symmetry_dynamic: path child shared by both children of this node's branching; None when off.
     pub(crate) s3_child_path: Option<Arc<S3PathNode>>,
+    /// rusolve `mip_node_trace_file`, reporting only: what the trace collects for this node;
+    /// None while the trace is off. No C++ counterpart.
+    pub(crate) tr: Option<Box<crate::mip::node_trace::NodeAcc>>,
 }
 
 impl HighsSearch_NodeData {
@@ -194,6 +211,7 @@ impl HighsSearch_NodeData {
             opensubtrees: 2,
             s3_path: None,
             s3_child_path: None,
+            tr: None,
         }
     }
 }

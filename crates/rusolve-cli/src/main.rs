@@ -22,6 +22,7 @@ mod cli_core;
 mod commands;
 mod conic_solve;
 mod convert;
+pub mod cp_sched;
 pub mod cp_solve;
 mod cpsat_solve;
 mod diag;
